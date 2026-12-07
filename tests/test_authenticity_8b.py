@@ -36,22 +36,95 @@ from mcp_india_stack.network.cdn_refresh import CdnRefreshError, refresh_dataset
 from mcp_india_stack.server import server_status
 from mcp_india_stack.utils.datasets import DATASET_CONFIG
 
-# Test key materials
-PRIMARY_PRIV_HEX = "ac803eb1a635fb8d033a31b5d2b2ffdf5d0d43ca3622a8f071c83859bf405a17"
-REVOKED_PRIV_HEX = "1565b78361acc89da4277f4b16cce218f878890ea37bdd251134104887246368"
+# Test key identifier used exclusively with ephemeral test key rings
+_EPHEMERAL_TEST_KEY_ID = "mcp-india-stack-ed25519-ephemeral-test"
+_EPHEMERAL_REVOKED_KEY_ID = "mcp-india-stack-ed25519-ephemeral-revoked"
+
+
+@pytest.fixture
+def ephemeral_key_ring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """Create ephemeral Ed25519 key ring in tmp_path and patch manifest.KEYS_DIR."""
+    active_priv = Ed25519PrivateKey.generate()
+    revoked_priv = Ed25519PrivateKey.generate()
+
+    active_priv_hex = active_priv.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).hex()
+    active_pub_hex = (
+        active_priv.public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        .hex()
+    )
+
+    revoked_priv_hex = revoked_priv.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).hex()
+    revoked_pub_hex = (
+        revoked_priv.public_key()
+        .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        .hex()
+    )
+
+    keys_dir = tmp_path / "keys"
+    keys_dir.mkdir(parents=True, exist_ok=True)
+    (keys_dir / "keys.json").write_text(
+        json.dumps(
+            {
+                "keys": [
+                    {
+                        "key_id": _EPHEMERAL_TEST_KEY_ID,
+                        "algorithm": "Ed25519",
+                        "status": "active",
+                        "public_key": active_pub_hex,
+                        "valid_from": "2024-01-01T00:00:00Z",
+                        "expires_at": "2035-12-31T23:59:59Z",
+                    },
+                    {
+                        "key_id": _EPHEMERAL_REVOKED_KEY_ID,
+                        "algorithm": "Ed25519",
+                        "status": "revoked",
+                        "public_key": revoked_pub_hex,
+                        "valid_from": "2024-01-01T00:00:00Z",
+                        "expires_at": "2035-12-31T23:59:59Z",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (keys_dir / "revocations.json").write_text(
+        json.dumps(
+            {
+                "revoked_keys": [
+                    {
+                        "key_id": _EPHEMERAL_REVOKED_KEY_ID,
+                        "revoked_at": "2025-01-01T00:00:00Z",
+                        "reason": "Revoked in ephemeral test suite",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("mcp_india_stack.authenticity.manifest.KEYS_DIR", keys_dir)
+    return active_priv_hex, revoked_priv_hex
 
 
 def _create_signed_manifest(
     name: str,
     payload: bytes,
     *,
+    priv_hex: str,
     version: int = 20260101,
-    key_id: str = "mcp-india-stack-ed25519-primary",
-    priv_hex: str = PRIMARY_PRIV_HEX,
+    key_id: str = _EPHEMERAL_TEST_KEY_ID,
     expires_at: str | None = "2030-12-31T23:59:59Z",
     generated_at: str = "2026-11-04T00:00:00Z",
 ) -> dict[str, Any]:
-    """Helper to create and sign a dataset manifest."""
+    """Helper to create and sign a dataset manifest using an ephemeral key."""
     manifest = {
         "name": name,
         "version": version,
@@ -68,10 +141,11 @@ def _create_signed_manifest(
     return manifest
 
 
-def test_tampered_dataset_detection(tmp_path: Path) -> None:
+def test_tampered_dataset_detection(tmp_path: Path, ephemeral_key_ring: tuple[str, str]) -> None:
     """Tampering with dataset bytes causes SHA-256 and size verification to fail."""
+    active_priv_hex, _ = ephemeral_key_ring
     sample_data = b"BANK,IFSC,BRANCH\nGoodBank,GOOD0001,Main\n"
-    manifest = _create_signed_manifest("ifsc", sample_data)
+    manifest = _create_signed_manifest("ifsc", sample_data, priv_hex=active_priv_hex)
 
     data_file = tmp_path / "IFSC.csv"
     data_file.write_bytes(sample_data)
@@ -90,10 +164,11 @@ def test_tampered_dataset_detection(tmp_path: Path) -> None:
     assert "SHA-256 mismatch" in msg_bad
 
 
-def test_invalid_signature_rejection() -> None:
+def test_invalid_signature_rejection(ephemeral_key_ring: tuple[str, str]) -> None:
     """Tampered manifest or invalid signature must be rejected."""
+    active_priv_hex, _ = ephemeral_key_ring
     sample_data = b"BANK,IFSC,BRANCH\nGoodBank,GOOD0001,Main\n"
-    manifest = _create_signed_manifest("ifsc", sample_data)
+    manifest = _create_signed_manifest("ifsc", sample_data, priv_hex=active_priv_hex)
 
     # Corrupt the signature hex
     bad_manifest = dict(manifest)
@@ -111,12 +186,14 @@ def test_invalid_signature_rejection() -> None:
     assert "Invalid cryptographic signature" in msg2
 
 
-def test_expired_manifest_rejection() -> None:
+def test_expired_manifest_rejection(ephemeral_key_ring: tuple[str, str]) -> None:
     """Manifest past expires_at timestamp is rejected."""
+    active_priv_hex, _ = ephemeral_key_ring
     sample_data = b"BANK,IFSC,BRANCH\nGoodBank,GOOD0001,Main\n"
     manifest = _create_signed_manifest(
         "ifsc",
         sample_data,
+        priv_hex=active_priv_hex,
         expires_at="2020-01-01T00:00:00Z",
     )
 
@@ -125,17 +202,35 @@ def test_expired_manifest_rejection() -> None:
     assert "expired" in msg.lower()
 
 
-def test_revoked_key_rejection() -> None:
+def test_revoked_key_rejection(ephemeral_key_ring: tuple[str, str]) -> None:
     """Manifest signed with a revoked key is rejected."""
+    _, revoked_priv_hex = ephemeral_key_ring
     sample_data = b"BANK,IFSC,BRANCH\nGoodBank,GOOD0001,Main\n"
     manifest = _create_signed_manifest(
         "ifsc",
         sample_data,
-        key_id="mcp-india-stack-ed25519-revoked-sample",
-        priv_hex=REVOKED_PRIV_HEX,
+        key_id=_EPHEMERAL_REVOKED_KEY_ID,
+        priv_hex=revoked_priv_hex,
     )
 
     ok, msg = verify_manifest_signature(manifest)
+    assert ok is False
+    assert "revoked" in msg.lower()
+
+
+def test_legacy_primary_key_is_revoked() -> None:
+    """Previously exposed primary test/release key ID must be revoked in production key ring."""
+    fake_manifest = {
+        "name": "ifsc",
+        "version": 99999999,
+        "sha256": "0" * 64,
+        "size": 10,
+        "source": "Fake",
+        "generated_at": "2026-12-07T00:00:00Z",
+        "key_id": "mcp-india-stack-ed25519-primary",
+        "signature": "00" * 64,
+    }
+    ok, msg = verify_manifest_signature(fake_manifest)
     assert ok is False
     assert "revoked" in msg.lower()
 
@@ -162,8 +257,11 @@ def test_unknown_key_id_rejection() -> None:
     assert "unknown signing key_id" in msg.lower()
 
 
-def test_cdn_refresh_monotonic_rollback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cdn_refresh_monotonic_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ephemeral_key_ring: tuple[str, str]
+) -> None:
     """Reject incoming manifest when incoming version <= current version."""
+    active_priv_hex, _ = ephemeral_key_ring
     monkeypatch.delenv("MCP_INDIA_STACK_NO_AUTO_UPDATE", raising=False)
     monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(tmp_path))
 
@@ -171,7 +269,9 @@ def test_cdn_refresh_monotonic_rollback(tmp_path: Path, monkeypatch: pytest.Monk
         b"BANK,IFSC,BRANCH,ADDRESS,CONTACT,CITY,DISTRICT,STATE,CENTRE,MICR,UPI,RTGS,NEFT,IMPS,SWIFT\n"
         b"GoodBank,GOOD0001,Main,Addr,123,City,Dist,State,Centre,123,true,true,true,true,SWIFT\n"
     )
-    manifest = _create_signed_manifest("ifsc", sample_data, version=20250401)
+    manifest = _create_signed_manifest(
+        "ifsc", sample_data, priv_hex=active_priv_hex, version=20250401
+    )
 
     # Current version is 20250401; incoming is 20250401 (<= current)
     with pytest.raises(CdnRefreshError, match="(?i)rollback|older version"):
@@ -184,9 +284,10 @@ def test_cdn_refresh_monotonic_rollback(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_cdn_refresh_atomic_failure_keeps_last_good(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ephemeral_key_ring: tuple[str, str]
 ) -> None:
     """A failed refresh with invalid signature does not touch existing cache file."""
+    active_priv_hex, _ = ephemeral_key_ring
     monkeypatch.delenv("MCP_INDIA_STACK_NO_AUTO_UPDATE", raising=False)
     monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(tmp_path))
 
@@ -201,7 +302,9 @@ def test_cdn_refresh_atomic_failure_keeps_last_good(
         b"BANK,IFSC,BRANCH,ADDRESS,CONTACT,CITY,DISTRICT,STATE,CENTRE,MICR,UPI,RTGS,NEFT,IMPS,SWIFT\n"
         b"NewBank,NEW0001,Main,Addr,123,City,Dist,State,Centre,123,true,true,true,true,SWIFT\n"
     )
-    manifest = _create_signed_manifest("ifsc", sample_data, version=20260101)
+    manifest = _create_signed_manifest(
+        "ifsc", sample_data, priv_hex=active_priv_hex, version=20260101
+    )
     # Corrupt signature
     manifest["signature"] = "11" * 64
 
@@ -217,9 +320,10 @@ def test_cdn_refresh_atomic_failure_keeps_last_good(
 
 
 def test_cdn_refresh_successful_with_signed_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ephemeral_key_ring: tuple[str, str]
 ) -> None:
     """Valid signed manifest refreshes cache atomically and writes manifest."""
+    active_priv_hex, _ = ephemeral_key_ring
     monkeypatch.delenv("MCP_INDIA_STACK_NO_AUTO_UPDATE", raising=False)
     monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(tmp_path))
 
@@ -227,7 +331,9 @@ def test_cdn_refresh_successful_with_signed_manifest(
         b"BANK,IFSC,BRANCH,ADDRESS,CONTACT,CITY,DISTRICT,STATE,CENTRE,MICR,UPI,RTGS,NEFT,IMPS,SWIFT\n"
         b"NextBank,NEXT0001,Main,Addr,123,City,Dist,State,Centre,123,true,true,true,true,SWIFT\n"
     )
-    manifest = _create_signed_manifest("ifsc", sample_data, version=20270101)
+    manifest = _create_signed_manifest(
+        "ifsc", sample_data, priv_hex=active_priv_hex, version=20270101
+    )
 
     ok = refresh_dataset(
         "ifsc",
@@ -249,10 +355,13 @@ def test_cdn_refresh_successful_with_signed_manifest(
     assert v_ok is True
 
 
-def test_policy_require_signed_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_policy_require_signed_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ephemeral_key_ring: tuple[str, str]
+) -> None:
     """MCP_INDIA_STACK_REQUIRE_SIGNED_DATA=1 raises on corrupt dataset; default warns."""
+    active_priv_hex, _ = ephemeral_key_ring
     sample_data = b"BANK,IFSC,BRANCH\nGoodBank,GOOD0001,Main\n"
-    manifest = _create_signed_manifest("ifsc", sample_data)
+    manifest = _create_signed_manifest("ifsc", sample_data, priv_hex=active_priv_hex)
     data_file = tmp_path / "IFSC.csv"
     data_file.write_bytes(b"corrupt")
 
@@ -287,7 +396,7 @@ def test_server_status_signed_data_fields() -> None:
         assert name in status["datasets"]
         meta = status["datasets"][name]
         assert meta["verified"] is True
-        assert meta["key_id"] == "mcp-india-stack-ed25519-primary"
+        assert meta["key_id"] == "mcp-india-stack-ed25519-2026-12"
         assert meta["version"] == 20250401
         assert meta["age_days"] is not None
 

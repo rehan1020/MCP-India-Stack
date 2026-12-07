@@ -40,10 +40,31 @@ class FixtureProvider(BaseRegistryProvider):
         clean_id = identifier.strip().upper()
         clean_entity = entity_type.strip().lower()
 
+        # Guard against directory traversal on raw identifier/entity inputs
+        if any(sep in clean_id or sep in clean_entity for sep in ("/", "\\", "..")):
+            return ProviderResult(
+                status=ProviderStatus.ERROR,
+                details={"error": "invalid_identifier"},
+                raw_evidence=None,
+                source=self.name,
+                as_of=datetime.date.today().isoformat(),
+                error_message="Invalid identifier path characters rejected",
+            )
+
+        base_dir = self._dir.resolve()
         # Candidates: {dir}/{entity}/{id}.json or {dir}/{id}.json
         candidate1 = self._dir / clean_entity / f"{clean_id}.json"
         candidate2 = self._dir / f"{clean_id}.json"
         target_file = candidate1 if candidate1.exists() else candidate2
+        if not target_file.resolve().is_relative_to(base_dir):
+            return ProviderResult(
+                status=ProviderStatus.ERROR,
+                details={"error": "path_traversal_rejected"},
+                raw_evidence=None,
+                source=self.name,
+                as_of=datetime.date.today().isoformat(),
+                error_message="Resolved fixture path escapes configured fixture directory",
+            )
 
         if not target_file.exists():
             return ProviderResult(

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-india-stack"
-version = "0.8.0"
+version = "0.8.1"
 description = "Model Context Protocol server for Indian financial, tax, and regulatory APIs — GSTIN, IFSC, PAN, UPI, pincode, HSN/SAC — for AI agents. Zero auth. Offline-first."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -58,6 +58,7 @@ dev = [
 	"build>=1.2.1",
 	"types-requests>=2.32.0.20241016",
 	"openpyxl>=3.1.0",
+	"defusedxml>=0.7.1",
 	"signxml>=4.0.0",
 ]
 verify = [

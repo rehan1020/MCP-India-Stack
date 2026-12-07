@@ -1,13 +1,22 @@
 {
   "keys": [
     {
-      "key_id": "mcp-india-stack-ed25519-primary",
+      "key_id": "mcp-india-stack-ed25519-2026-12",
       "algorithm": "Ed25519",
       "status": "active",
+      "public_key": "6248a63b6881e7e7b1cd8dba95739206200e53f7aa228d06c4b3ea15c8aba5b5",
+      "valid_from": "2026-12-01T00:00:00Z",
+      "expires_at": "2030-12-31T23:59:59Z",
+      "description": "Active release key for MCP India Stack dataset supply chain"
+    },
+    {
+      "key_id": "mcp-india-stack-ed25519-primary",
+      "algorithm": "Ed25519",
+      "status": "revoked",
       "public_key": "e67f7ed318e3ed162c127074d765d68972f99579bddeec98b2e70da8b9e9b90f",
       "valid_from": "2026-01-01T00:00:00Z",
       "expires_at": "2030-12-31T23:59:59Z",
-      "description": "Primary release key for MCP India Stack dataset supply chain"
+      "description": "Revoked release key (private key historically exposed in test suite)"
     },
     {
       "key_id": "mcp-india-stack-ed25519-legacy-rotated",

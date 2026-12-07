@@ -45,6 +45,8 @@ def validate_provider_url(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme.lower() not in ("https", "http"):
         raise SSRFError(f"Disallowed URL scheme: '{parsed.scheme}'. Only HTTP(S) permitted.")
+    if parsed.username or parsed.password:
+        raise SSRFError("SSRF violation: embedded URL credentials are forbidden.")
 
     hostname = parsed.hostname
     if not hostname:
@@ -72,6 +74,8 @@ def validate_provider_url(url: str) -> None:
                 raise SSRFError(f"SSRF violation: target resolves to link-local IP '{ip}'.")
             if ip.is_reserved or ip.is_multicast:
                 raise SSRFError(f"SSRF violation: target resolves to reserved/multicast IP '{ip}'.")
+            if ip.is_unspecified or not ip.is_global:
+                raise SSRFError(f"SSRF violation: target resolves to non-public IP '{ip}'.")
         except ValueError as exc:
             raise SSRFError(f"Invalid resolved IP '{ip_str}': {exc}") from exc
 
