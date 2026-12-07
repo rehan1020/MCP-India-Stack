@@ -1,12 +1,15 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.1] - 2026-12-07
 
 ### Security
-- **Dependency Lockfile & Vulnerability Remediation**: Upgraded `requirements.txt` across all pinned packages to resolve 73 known CVEs and cleared legacy ignore rules in `.pip-audit-ignore.toml`.
+- **Dependency Lockfile & Vulnerability Remediation**: Upgraded `requirements.txt` across all pinned packages to resolve 73 known CVEs and cleared legacy ignore rules in `.pip-audit-ignore.toml`. Added `defusedxml>=0.7.1` to development/CI dependencies after `signxml==5.4.0` dropped its transitive dependency.
 - **Trust Anchor & Key Rotation**: Removed committed private keys and placeholder A3 certs (`uidai` / `einvoice`), updated default A3 verification to require explicit/configured official certificates, revoked leaked Ed25519 key `mcp-india-stack-ed25519-primary`, and re-signed dataset manifests under `mcp-india-stack-ed25519-2026-12`.
 - **Artifact, SSRF & Server Hardening**: Removed `signxml` exception fallback in Aadhaar verification, enforced strict `verified_node` `referenceId` extraction, C14N/Transform allowlists, duplicate `Id` rejection, and `10 MiB` ZIP/XML size bounds; blocked CGNAT/unspecified IPs and embedded URL credentials in SSRF checks; enforced `RS256` JWT validation in `verify_einvoice_qr`, path traversal checks in `FixtureProvider`, and strict `Content-Length` parsing in HTTP middleware.
 - **Aadhaar Offline e-KYC XML-DSig Verification (`verify_aadhaar_offline_artifact`)**: Enforced XML-DSig reference digest verification over `<UidData>` with canonicalization (C14N 1.0), signature wrapping defense, and signature algorithm allowlists (`rsa-sha256`). Demographics are extracted strictly from cryptographically verified XML nodes, preventing modified demographic attributes from passing Level A3 verification. Special thanks to **Baidik Mazumdar** for discovering and responsibly reporting the vulnerability (#30).
+
+### Fixed
+- **e-Invoice Fiscal Year Formatting (`verify_einvoice_qr`)**: Preserved the hyphen across January–March fiscal year boundaries (#29).
 
 ## [0.8.0] - 2026-11-05
 
