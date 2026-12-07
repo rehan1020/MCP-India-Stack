@@ -422,8 +422,12 @@ def _verify_with_builtin(raw_str: str, cert_bytes: bytes) -> tuple[bool, Any, st
 
         root = DefusedET.fromstring(raw_str)
     except ImportError:
-        if "<!ENTITY" in raw_str or "<!DOCTYPE" in raw_str:
-            return False, None, "Security violation rejected: XML entity expansion detected"
+        if "<!ENTITY" in raw_str.upper() or "<!DOCTYPE" in raw_str.upper():
+            return (
+                False,
+                None,
+                "Security violation rejected: XML entity expansion or bomb attack detected",
+            )
         import xml.etree.ElementTree as StdET
 
         root = StdET.fromstring(raw_str)  # nosec: B314 - entity expansion and DTDs checked above
@@ -701,7 +705,9 @@ def verify_aadhaar_offline_artifact(
         else:
             upper_raw = raw_str.upper()
             if "<!DOCTYPE" in upper_raw or "<!ENTITY" in upper_raw:
-                raise ValueError("Security violation rejected: XML entity expansion detected")
+                raise ValueError(
+                    "Security violation rejected: XML entity expansion or bomb attack detected"
+                )
             import xml.etree.ElementTree as StdET
 
             # Validated: entity expansion and DTDs explicitly rejected above

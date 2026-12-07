@@ -81,6 +81,8 @@ cyclopts==4.25.3 ; python_full_version < '3.11'
     # via fastmcp-slim
 cyclopts==5.7.3 ; python_full_version >= '3.11'
     # via fastmcp-slim
+defusedxml==0.7.1
+    # via mcp-india-stack (pyproject.toml)
 distlib==0.4.4
     # via virtualenv
 dnspython==2.8.0 ; python_full_version < '3.11'
