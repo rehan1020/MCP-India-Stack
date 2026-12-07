@@ -16,6 +16,15 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 CERTS_DIR = PACKAGE_ROOT / "certs" / "uidai"
 DEFAULT_UIDAI_CERT = CERTS_DIR / "uidai_offline_public.pem"
 
+MAX_ARTIFACT_BYTES = 10 * 1024 * 1024  # 10 MB cap to defend against ZIP/payload memory bombs
+ALLOWED_C14N_ALGS = {
+    "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+}
+ALLOWED_TRANSFORMS = {
+    "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+    "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+}
+
 
 def _check_verify_extras() -> tuple[bool, str | None]:
     """Check whether optional dependencies for verify extra are available."""
@@ -26,49 +35,83 @@ def _check_verify_extras() -> tuple[bool, str | None]:
     return True, None
 
 
+def _read_zip_entry_bounded(zf: Any, member_name: str, pwd: bytes | None, max_bytes: int) -> bytes:
+    """Read a ZIP member incrementally enforcing an uncompressed size ceiling."""
+    info = zf.getinfo(member_name)
+    if info.file_size > max_bytes:
+        raise ValueError(
+            f"Security violation rejected: ZIP entry exceeds max allowed size ({max_bytes} bytes)"
+        )
+    buf = bytearray()
+    with zf.open(info, pwd=pwd) as stream:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > max_bytes:
+                raise ValueError(
+                    "Security violation rejected: decompressed ZIP artifact exceeds size limit"
+                )
+    return bytes(buf)
+
+
 def _unpack_raw_artifact(
     xml_or_zip_bytes_base64: str, artifact: str, share_code: str | None
 ) -> str:
-    """Unpack input string into raw XML string handling base64 and zip formats."""
+    """Unpack input string into raw XML string handling base64 and bounded zip formats."""
     import zipfile
 
     input_str = xml_or_zip_bytes_base64 or artifact
+    if len(input_str.encode("utf-8", errors="replace")) > MAX_ARTIFACT_BYTES * 2:
+        raise ValueError("Security violation rejected: input artifact exceeds maximum allowed size")
+
     raw_str = input_str.strip()
     if not raw_str.startswith("<"):
         try:
             decoded_bytes = base64.b64decode(raw_str)
-            if decoded_bytes.startswith(b"PK\x03\x04"):
-                with zipfile.ZipFile(io.BytesIO(decoded_bytes)) as zf:
-                    pwd = share_code.encode("ascii") if share_code else None
-                    xml_files = [n for n in zf.namelist() if n.endswith(".xml")]
-                    if xml_files:
-                        raw_str = zf.read(xml_files[0], pwd=pwd).decode("utf-8", errors="replace")
-            else:
-                raw_str = decoded_bytes.decode("utf-8", errors="replace")
         except Exception:
-            pass
+            return raw_str
+
+        if len(decoded_bytes) > MAX_ARTIFACT_BYTES:
+            raise ValueError(
+                "Security violation rejected: decoded artifact exceeds maximum allowed size"
+            )
+
+        if decoded_bytes.startswith(b"PK\x03\x04"):
+            with zipfile.ZipFile(io.BytesIO(decoded_bytes)) as zf:
+                pwd = share_code.encode("ascii") if share_code else None
+                xml_files = [
+                    n for n in zf.namelist() if n.endswith(".xml") and not n.startswith("__MACOSX")
+                ]
+                if xml_files:
+                    try:
+                        xml_bytes = _read_zip_entry_bounded(
+                            zf, xml_files[0], pwd, MAX_ARTIFACT_BYTES
+                        )
+                        raw_str = xml_bytes.decode("utf-8", errors="replace")
+                    except ValueError:
+                        raise
+                    except Exception:
+                        pass
+        else:
+            raw_str = decoded_bytes.decode("utf-8", errors="replace")
     return raw_str
 
 
 def _extract_demographics(
-    verified_node: Any, doc_root: Any = None
+    verified_node: Any,
 ) -> tuple[str, str, str, str, str, dict[str, str]]:
-    """Extract masked identifier and non-sensitive demographic fields from verified XML node."""
+    """Extract masked identifier and demographics strictly from verified XML node."""
     if verified_node is None:
         return "", "", "", "", "", {}
 
-    # Extract referenceId from verified node if available, otherwise from document root
+    # Extract referenceId strictly from within the cryptographically verified node
     ref_id = ""
     if hasattr(verified_node, "attrib"):
         ref_id = verified_node.attrib.get("referenceId", "")
     elif hasattr(verified_node, "get"):
         ref_id = verified_node.get("referenceId", "")
-
-    if not ref_id and doc_root is not None:
-        if hasattr(doc_root, "attrib"):
-            ref_id = doc_root.attrib.get("referenceId", "")
-        elif hasattr(doc_root, "get"):
-            ref_id = doc_root.get("referenceId", "")
 
     last_4_digits = ref_id[:4] if len(ref_id) >= 4 else "XXXX"
     masked_aadhaar = f"XXXXXXXX{last_4_digits}"
@@ -109,6 +152,11 @@ def _extract_demographics(
     return ref_id, masked_aadhaar, name, dob, gender, address
 
 
+def _local_tag(tag: str) -> str:
+    """Return XML local tag name stripped of Clark-notation namespace."""
+    return tag.split("}", 1)[-1] if "}" in tag else tag
+
+
 def _verify_with_signxml(raw_str: str, cert_bytes: bytes) -> tuple[bool, Any, str | None]:
     """Verify XML signature using signxml library with digest and scope enforcement."""
     import signxml
@@ -139,7 +187,7 @@ def _verify_with_signxml(raw_str: str, cert_bytes: bytes) -> tuple[bool, Any, st
             return False, None, "Verified XML element is empty"
 
         verified_uid = None
-        if verified_xml.tag.endswith("UidData"):
+        if _local_tag(verified_xml.tag) == "UidData":
             verified_uid = verified_xml
         else:
             u_nodes = verified_xml.xpath(".//*[local-name()='UidData']")
@@ -161,20 +209,17 @@ def _verify_with_signxml(raw_str: str, cert_bytes: bytes) -> tuple[bool, Any, st
             None,
             f"UIDAI artifact digest mismatch: signed data was modified after signing ({exc})",
         )
-    except signxml.exceptions.InvalidSignature as exc:
+    except (signxml.exceptions.InvalidSignature, signxml.exceptions.SignXMLException) as exc:
         return False, None, f"UIDAI digital signature verification failed: {exc}"
-    except Exception:
-        # Fall back to builtin verifier if signxml encountered an unsupported XML structure
-        return _verify_with_builtin(raw_str, cert_bytes)
+    except Exception as exc:
+        return False, None, f"UIDAI signature verification error: {exc}"
 
 
 def _parse_signature_structure(
     root: Any,
 ) -> tuple[Any | None, Any | None, str, list[Any], str | None]:
     """Extract and validate Signature, SignedInfo, and SignatureValue structure."""
-    ds_signatures = root.findall(".//{http://www.w3.org/2000/09/xmldsig#}Signature")
-    if not ds_signatures:
-        ds_signatures = [e for e in root.iter() if e.tag.endswith("Signature")]
+    ds_signatures = [e for e in root.iter() if _local_tag(e.tag) == "Signature"]
     if len(ds_signatures) == 0:
         return None, None, "", [], "Signature block missing in offline artifact"
     if len(ds_signatures) > 1:
@@ -190,7 +235,7 @@ def _parse_signature_structure(
     signed_info_elem = None
     sig_val_elem = None
     for child in sig_elem:
-        tag = child.tag.split("}")[-1] if "}" in child.tag else child.tag
+        tag = _local_tag(child.tag)
         if tag == "SignedInfo":
             signed_info_elem = child
         elif tag == "SignatureValue":
@@ -201,14 +246,26 @@ def _parse_signature_structure(
     if sig_val_elem is None or not (sig_val_elem.text or "").strip():
         return None, None, "", [], "Missing SignatureValue in XML"
 
+    c14n_alg = ""
     sig_method = ""
     references = []
     for child in signed_info_elem:
-        tag = child.tag.split("}")[-1] if "}" in child.tag else child.tag
-        if tag == "SignatureMethod":
+        tag = _local_tag(child.tag)
+        if tag == "CanonicalizationMethod":
+            c14n_alg = child.attrib.get("Algorithm", "")
+        elif tag == "SignatureMethod":
             sig_method = child.attrib.get("Algorithm", "")
         elif tag == "Reference":
             references.append(child)
+
+    if c14n_alg not in ALLOWED_C14N_ALGS:
+        return (
+            None,
+            None,
+            "",
+            [],
+            f"Forbidden or unsupported CanonicalizationMethod algorithm: {c14n_alg}",
+        )
 
     allowed_sig_algs = {
         "http://www.w3.org/2000/09/xmldsig#rsa-sha256",
@@ -229,51 +286,48 @@ def _parse_signature_structure(
     return signed_info_elem, sig_val_elem, sig_method, references, None
 
 
-def _canonicalize_target(
-    uri: str, root: Any, raw_str: str
-) -> tuple[bytes | None, Any | None, str | None]:
-    """Canonicalize referenced target node and return its element."""
+def _canonicalize_target(uri: str, root: Any) -> tuple[bytes | None, Any | None, str | None]:
+    """Canonicalize referenced target node safely and return its element."""
     import copy
 
     if uri == "":
-        try:
-            from lxml import etree as lx_etree
-
-            clean_lx = lx_etree.fromstring(raw_str.encode("utf-8"))
-            for s in clean_lx.xpath("//*[local-name()='Signature']"):
-                s.getparent().remove(s)
-            c14n_bytes = lx_etree.tostring(clean_lx, method="c14n")
-        except Exception:
-            clean_doc = copy.deepcopy(root)
-            for s in list(clean_doc):
-                if s.tag.endswith("Signature"):
-                    clean_doc.remove(s)
-            c14n_bytes = ET.canonicalize(ET.tostring(clean_doc, encoding="utf-8")).encode("utf-8")
+        clean_doc = copy.deepcopy(root)
+        for parent in clean_doc.iter():
+            for child in list(parent):
+                if _local_tag(child.tag) == "Signature":
+                    parent.remove(child)
+        c14n_bytes = ET.canonicalize(ET.tostring(clean_doc, encoding="utf-8")).encode("utf-8")
         return c14n_bytes, root, None
 
     if uri.startswith("#"):
         target_id = uri[1:]
-        target_node = None
-        for elem in root.iter():
-            if target_id in (
+        matches = [
+            elem
+            for elem in root.iter()
+            if target_id
+            in (
                 elem.attrib.get("Id"),
                 elem.attrib.get("id"),
                 elem.attrib.get("referenceId"),
-            ):
-                target_node = elem
-                break
-        if target_node is None:
+            )
+        ]
+        if not matches:
             return None, None, f"Reference URI '{uri}' could not be resolved"
+        if len(matches) > 1:
+            return (
+                None,
+                None,
+                f"Security violation: ambiguous Reference URI '{uri}' matches multiple elements",
+            )
+        target_node = matches[0]
         c14n_bytes = ET.canonicalize(ET.tostring(target_node, encoding="utf-8")).encode("utf-8")
         return c14n_bytes, target_node, None
 
     return None, None, f"Unsupported Reference URI: '{uri}'"
 
 
-def _verify_reference_digest(
-    ref: Any, root: Any, raw_str: str
-) -> tuple[bool, Any | None, str | None]:
-    """Verify digest value of a single Reference element against canonicalized data."""
+def _verify_reference_digest(ref: Any, root: Any) -> tuple[bool, Any | None, str | None]:
+    """Verify digest value and transforms of a single Reference element."""
     import hashlib
     import hmac
 
@@ -281,8 +335,18 @@ def _verify_reference_digest(
     digest_method_elem = None
     digest_val_elem = None
     for r_child in ref:
-        r_tag = r_child.tag.split("}")[-1] if "}" in r_child.tag else r_child.tag
-        if r_tag == "DigestMethod":
+        r_tag = _local_tag(r_child.tag)
+        if r_tag == "Transforms":
+            for tr in r_child:
+                if _local_tag(tr.tag) == "Transform":
+                    tr_alg = tr.attrib.get("Algorithm", "")
+                    if tr_alg not in ALLOWED_TRANSFORMS:
+                        return (
+                            False,
+                            None,
+                            f"Forbidden or unsupported Transform algorithm: {tr_alg}",
+                        )
+        elif r_tag == "DigestMethod":
             digest_method_elem = r_child
         elif r_tag == "DigestValue":
             digest_val_elem = r_child
@@ -306,7 +370,7 @@ def _verify_reference_digest(
     except Exception:
         return False, None, "Invalid base64 in DigestValue"
 
-    c14n_bytes, target_node, err = _canonicalize_target(uri, root, raw_str)
+    c14n_bytes, target_node, err = _canonicalize_target(uri, root)
     if err or c14n_bytes is None or target_node is None:
         return False, None, err
 
@@ -380,16 +444,16 @@ def _verify_with_builtin(raw_str: str, cert_bytes: bytes) -> tuple[bool, Any, st
     verified_uid_data = None
 
     for ref in references:
-        valid_digest, target_node, dig_err = _verify_reference_digest(ref, root, raw_str)
+        valid_digest, target_node, dig_err = _verify_reference_digest(ref, root)
         if not valid_digest or target_node is None:
             return False, None, dig_err
 
-        if target_node.tag.endswith("UidData"):
+        if _local_tag(target_node.tag) == "UidData":
             uid_data_covered = True
             verified_uid_data = target_node
         else:
             for elem in target_node.iter():
-                if elem.tag.endswith("UidData"):
+                if _local_tag(elem.tag) == "UidData":
                     uid_data_covered = True
                     verified_uid_data = elem
                     break
@@ -417,13 +481,22 @@ def _verify_uidai_signature(  # noqa: C901
     now: datetime.datetime,
     errors: list[str],
     checks: list[AuthenticityCheck],
+    *,
+    using_default_cert: bool = False,
 ) -> tuple[bool, bool, Any]:
     """Verify certificate validity, XML-DSig reference digest, and digital signature."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
 
     if not active_cert_path.exists():
-        errors.append(f"Trust anchor certificate not found at '{active_cert_path}'")
+        if using_default_cert:
+            errors.append(
+                f"Official UIDAI public trust anchor not found at default path "
+                f"'{active_cert_path}'. Supply the official UIDAI X.509 certificate via "
+                "cert_path (see docs/trust_anchors.md)."
+            )
+        else:
+            errors.append(f"Trust anchor certificate not found at '{active_cert_path}'")
         checks.append(
             AuthenticityCheck(
                 name="certificate_validity",
@@ -475,11 +548,11 @@ def _verify_uidai_signature(  # noqa: C901
             )
 
         # 1. Signature wrapping defense: reject multiple Signature elements
-        sig_elements = []
-        if hasattr(root, "findall"):
-            sig_elements = root.findall(".//{http://www.w3.org/2000/09/xmldsig#}Signature")
-            if not sig_elements:
-                sig_elements = [e for e in root.iter() if e.tag.endswith("Signature")]
+        sig_elements = (
+            [e for e in root.iter() if _local_tag(e.tag) == "Signature"]
+            if hasattr(root, "iter")
+            else []
+        )
         if len(sig_elements) == 0:
             errors.append("Signature block missing in offline artifact")
             checks.append(
@@ -610,9 +683,8 @@ def verify_aadhaar_offline_artifact(
     checks = []
     errors: list[str] = []
 
-    raw_str = _unpack_raw_artifact(xml_or_zip_bytes_base64, artifact, share_code)
-
-    # 1. Parse safely with defusedxml or bounded parser blocking entities and bombs
+    raw_str = ""
+    # 1. Unpack & parse safely with defusedxml or bounded parser blocking entities and bombs
     root = None
     has_defused = False
     try:
@@ -623,6 +695,7 @@ def verify_aadhaar_offline_artifact(
         pass
 
     try:
+        raw_str = _unpack_raw_artifact(xml_or_zip_bytes_base64, artifact, share_code)
         if has_defused:
             root = DefusedET.fromstring(raw_str)
         else:
@@ -668,7 +741,11 @@ def verify_aadhaar_offline_artifact(
             resp = build_response(
                 success=False,
                 data={"valid": False},
-                errors=["XML entity expansion or bomb attack detected"],
+                errors=[
+                    str(exc)
+                    if "Security violation" in str(exc)
+                    else "XML entity expansion or bomb attack detected"
+                ],
                 source="offline_signature",
                 authenticity=auth,
             )
@@ -699,17 +776,22 @@ def verify_aadhaar_offline_artifact(
         resp["valid"] = False
         return resp
 
+    using_default_cert = cert_path is None
     active_cert_path = Path(cert_path) if cert_path else DEFAULT_UIDAI_CERT
     cert_valid, sig_verified, verified_node = _verify_uidai_signature(
-        root, raw_str, active_cert_path, now, errors, checks
+        root,
+        raw_str,
+        active_cert_path,
+        now,
+        errors,
+        checks,
+        using_default_cert=using_default_cert,
     )
 
     is_valid = cert_valid and sig_verified and verified_node is not None and len(errors) == 0
 
     if is_valid:
-        ref_id, masked_aadhaar, name, dob, gender, address = _extract_demographics(
-            verified_node, root
-        )
+        ref_id, masked_aadhaar, name, dob, gender, address = _extract_demographics(verified_node)
         last_4 = ref_id[:4] if len(ref_id) >= 4 else "XXXX"
         checks.append(
             AuthenticityCheck(

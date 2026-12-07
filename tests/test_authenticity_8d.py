@@ -298,3 +298,42 @@ def test_provider_discovery_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
     res = execute_provider_verification("gstin", "27AAPFU0939F1ZV")
     assert res is not None
     assert res.source == "FixtureProvider" or "Mock" in res.source
+
+
+def test_ssrf_blocks_cgnat_unspecified_and_url_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CGNAT 100.64.0.0/10, 0.0.0.0/::, and embedded userinfo URLs must be rejected."""
+    for cred_url in (
+        "https://user:pass@example.com/api",
+        "https://token@example.com/api",
+    ):
+        with pytest.raises(SSRFError):
+            validate_provider_url(cred_url)
+
+    def _mock_getaddrinfo_cgnat(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("100.64.0.1", 443))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _mock_getaddrinfo_cgnat)
+    with pytest.raises(SSRFError):
+        validate_provider_url("https://cgnat.example.com/api")
+
+    def _mock_getaddrinfo_unspec(host: str, port: Any, *args: Any, **kwargs: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 443))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _mock_getaddrinfo_unspec)
+    with pytest.raises(SSRFError):
+        validate_provider_url("https://unspec.example.com/api")
+
+
+def test_fixture_provider_blocks_path_traversal(tmp_path: Path) -> None:
+    """FixtureProvider must block '/', '\\\\', and '..' path traversal inputs."""
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"secret": true}', encoding="utf-8")
+
+    provider = FixtureProvider(fixture_dir=str(fixtures_dir))
+    for malicious_id in ("../secret", "../../secret", "sub/file", "sub\\file"):
+        res = asyncio.run(provider.verify("gstin", malicious_id))
+        assert res.status == ProviderStatus.ERROR

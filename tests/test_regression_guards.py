@@ -652,3 +652,24 @@ def test_g20_no_unjustified_nosec_and_no_skip_markers() -> None:
                 assert "B" in comment and "-" in comment, (
                     f"Bare # nosec found in {py_file}:{idx}: {line.strip()}"
                 )
+
+
+def test_g21_invalid_and_negative_content_length_rejected() -> None:
+    """G21: Non-integer or negative Content-Length headers must return HTTP 400."""
+    env_with_key = {"MCP_INDIA_STACK_API_KEY": VALID_TEST_API_KEY}
+    headers = {"Authorization": f"Bearer {VALID_TEST_API_KEY}"}
+    with captured_server_app(env_with_key) as app:
+        client = TestClient(app, base_url="http://localhost:8000", raise_server_exceptions=False)
+        resp_bad = client.post(
+            "/messages/",
+            content=b"{}",
+            headers={**headers, "Content-Length": "not-an-int"},
+        )
+        assert resp_bad.status_code == 400
+
+        resp_neg = client.post(
+            "/messages/",
+            content=b"{}",
+            headers={**headers, "Content-Length": "-10"},
+        )
+        assert resp_neg.status_code == 400

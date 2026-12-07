@@ -430,6 +430,22 @@ def create_sse_app(  # noqa: C901
     except ValueError:
         _max_body_size = 1048576
 
+    def _check_content_length(request: Request, max_body_size: int) -> JSONResponse | None:
+        if request.method not in ("POST", "PUT", "PATCH"):
+            return None
+        content_length = request.headers.get("content-length")
+        if not content_length:
+            return None
+        try:
+            parsed_len = int(content_length)
+        except ValueError:
+            return JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
+        if parsed_len < 0:
+            return JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
+        if parsed_len > max_body_size:
+            return JSONResponse({"error": "Payload too large"}, status_code=413)
+        return None
+
     # --- D3: Rate limiting middleware (inner middleware) ---
     class _RateLimitMiddleware(BaseHTTPMiddleware):
         """Rate-limits validated requests using a bounded in-memory sliding window."""
@@ -461,14 +477,8 @@ def create_sse_app(  # noqa: C901
         async def dispatch(self, request: Request, call_next: Any) -> Any:
             if request.url.path in ("/health", "/health/", "/healthz", "/"):
                 return await call_next(request)
-            if request.method in ("POST", "PUT", "PATCH"):
-                content_length = request.headers.get("content-length")
-                if content_length:
-                    try:
-                        if int(content_length) > self.max_body_size:
-                            return JSONResponse({"error": "Payload too large"}, status_code=413)
-                    except ValueError:
-                        pass
+            if err_resp := _check_content_length(request, self.max_body_size):
+                return err_resp
             key = self._get_key(request)
             now = time.monotonic()
             with self._lock:
@@ -521,14 +531,8 @@ def create_sse_app(  # noqa: C901
                 "/",
             ):
                 return await call_next(request)
-            if request.method in ("POST", "PUT", "PATCH"):
-                content_length = request.headers.get("content-length")
-                if content_length:
-                    try:
-                        if int(content_length) > self.max_body_size:
-                            return JSONResponse({"error": "Payload too large"}, status_code=413)
-                    except ValueError:
-                        pass
+            if err_resp := _check_content_length(request, self.max_body_size):
+                return err_resp
             auth = request.headers.get("Authorization", "")
             valid = False
             if auth.startswith("Bearer "):

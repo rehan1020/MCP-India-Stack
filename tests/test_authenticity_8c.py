@@ -16,6 +16,7 @@ Verifies:
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import io
 import json
@@ -25,8 +26,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.x509.oid import NameOID
 
 from mcp_india_stack.tools.verify_aadhaar_artifact import verify_aadhaar_offline_artifact
 from mcp_india_stack.tools.verify_einvoice import (
@@ -34,18 +37,85 @@ from mcp_india_stack.tools.verify_einvoice import (
     verify_einvoice_qr,
 )
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures" / "certs"
-CERTS_DIR = Path(__file__).resolve().parents[1] / "src" / "mcp_india_stack" / "certs"
+# Populated dynamically by the module-scoped ephemeral test-certificate fixture
+NIC_PUB_CERT = Path("nic_pub.pem")
+NIC_EXP_CERT = Path("nic_exp.pem")
+NIC_PRIV_KEY = Path("nic_priv.pem")
+NIC_EXP_PRIV_KEY = Path("nic_exp_priv.pem")
 
-NIC_PUB_CERT = CERTS_DIR / "einvoice" / "nic_einvoice_public.pem"
-NIC_EXP_CERT = CERTS_DIR / "einvoice" / "nic_einvoice_expired.pem"
-NIC_PRIV_KEY = FIXTURES_DIR / "nic_einvoice_public_private.pem"
-NIC_EXP_PRIV_KEY = FIXTURES_DIR / "nic_einvoice_expired_private.pem"
+UIDAI_PUB_CERT = Path("uidai_pub.pem")
+UIDAI_EXP_CERT = Path("uidai_exp.pem")
+UIDAI_PRIV_KEY = Path("uidai_priv.pem")
+UIDAI_EXP_PRIV_KEY = Path("uidai_exp_priv.pem")
 
-UIDAI_PUB_CERT = CERTS_DIR / "uidai" / "uidai_offline_public.pem"
-UIDAI_EXP_CERT = CERTS_DIR / "uidai" / "uidai_offline_expired.pem"
-UIDAI_PRIV_KEY = FIXTURES_DIR / "uidai_offline_public_private.pem"
-UIDAI_EXP_PRIV_KEY = FIXTURES_DIR / "uidai_offline_expired_private.pem"
+
+def _generate_cert_and_key(
+    target_dir: Path,
+    prefix: str,
+    common_name: str,
+    *,
+    expired: bool = False,
+) -> tuple[Path, Path]:
+    """Generate an ephemeral RSA-2048 private key and self-signed X.509 certificate."""
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COUNTRY_NAME, "IN"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "MCP India Stack Test Fixture"),
+            x509.NameAttribute(NameOID.COMMON_NAME, common_name),
+        ]
+    )
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if expired:
+        not_before = now - datetime.timedelta(days=365)
+        not_after = now - datetime.timedelta(days=1)
+    else:
+        not_before = now - datetime.timedelta(days=1)
+        not_after = now + datetime.timedelta(days=365)
+
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(not_before)
+        .not_valid_after(not_after)
+        .sign(private_key, hashes.SHA256())
+    )
+
+    cert_path = target_dir / f"{prefix}_cert.pem"
+    key_path = target_dir / f"{prefix}_key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    return cert_path, key_path
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _ephemeral_test_certs(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Create ephemeral test certificates in tmp_path without storing keys in repo."""
+    global NIC_PUB_CERT, NIC_EXP_CERT, NIC_PRIV_KEY, NIC_EXP_PRIV_KEY
+    global UIDAI_PUB_CERT, UIDAI_EXP_CERT, UIDAI_PRIV_KEY, UIDAI_EXP_PRIV_KEY
+
+    cert_dir = tmp_path_factory.mktemp("ephemeral_certs")
+    NIC_PUB_CERT, NIC_PRIV_KEY = _generate_cert_and_key(
+        cert_dir, "nic_active", "NIC Test Fixture Public Key", expired=False
+    )
+    NIC_EXP_CERT, NIC_EXP_PRIV_KEY = _generate_cert_and_key(
+        cert_dir, "nic_expired", "NIC Test Fixture Expired Key", expired=True
+    )
+    UIDAI_PUB_CERT, UIDAI_PRIV_KEY = _generate_cert_and_key(
+        cert_dir, "uidai_active", "UIDAI Test Fixture Public Key", expired=False
+    )
+    UIDAI_EXP_CERT, UIDAI_EXP_PRIV_KEY = _generate_cert_and_key(
+        cert_dir, "uidai_expired", "UIDAI Test Fixture Expired Key", expired=True
+    )
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -53,14 +123,15 @@ def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
-def _make_signed_einvoice_jwt(claims: dict[str, Any], priv_key_path: Path = NIC_PRIV_KEY) -> str:
-    """Generate a signed e-invoice JWT fixture using test private key."""
+def _make_signed_einvoice_jwt(claims: dict[str, Any], priv_key_path: Path | None = None) -> str:
+    """Generate a signed e-invoice JWT fixture using ephemeral test private key."""
+    active_key_path = priv_key_path or NIC_PRIV_KEY
     header = {"alg": "RS256", "typ": "JWT"}
     header_b64 = _b64url_encode(json.dumps(header).encode("utf-8"))
     payload_b64 = _b64url_encode(json.dumps(claims).encode("utf-8"))
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
 
-    priv_key = serialization.load_pem_private_key(priv_key_path.read_bytes(), password=None)
+    priv_key = serialization.load_pem_private_key(active_key_path.read_bytes(), password=None)
     assert isinstance(priv_key, rsa.RSAPrivateKey)
 
     sig = priv_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
@@ -71,7 +142,7 @@ def _make_signed_einvoice_jwt(claims: dict[str, Any], priv_key_path: Path = NIC_
 
 def _make_signed_aadhaar_xml(
     ref_id: str = "123420260515123456",
-    priv_key_path: Path = UIDAI_PRIV_KEY,
+    priv_key_path: Path | None = None,
     cert_path: Path | None = None,
     poi_name: str = "Aadhaar Holder",
     dob: str = "1990-01-01",
@@ -82,9 +153,10 @@ def _make_signed_aadhaar_xml(
     import signxml
     from lxml import etree
 
+    active_priv_path = priv_key_path or UIDAI_PRIV_KEY
     active_cert_path = cert_path
     if active_cert_path is None:
-        if priv_key_path == UIDAI_EXP_PRIV_KEY:
+        if active_priv_path == UIDAI_EXP_PRIV_KEY:
             active_cert_path = UIDAI_EXP_CERT
         else:
             active_cert_path = UIDAI_PUB_CERT
@@ -107,7 +179,7 @@ def _make_signed_aadhaar_xml(
     )
     signed_doc = signer.sign(
         doc,
-        key=priv_key_path.read_bytes(),
+        key=active_priv_path.read_bytes(),
         cert=active_cert_path.read_bytes(),
     )
     return etree.tostring(signed_doc, encoding="utf-8").decode("utf-8")
@@ -598,3 +670,184 @@ def test_offline_guarantee_zero_sockets(monkeypatch: pytest.MonkeyPatch) -> None
     res_aadh = verify_aadhaar_offline_artifact(xml_str, cert_path=UIDAI_PUB_CERT)
     assert res_aadh["valid"] is True
     assert res_aadh["authenticity"]["level"] == "A3"
+
+
+def test_missing_default_trust_anchor_fails_closed() -> None:
+    """Omitting cert_path must fail closed when no bundled production cert is installed."""
+    xml_str = _make_signed_aadhaar_xml()
+    res_aadh = verify_aadhaar_offline_artifact(xml_str)
+    assert res_aadh["valid"] is False
+    assert res_aadh["authenticity"]["level"] is None
+    msg_aadh = (
+        " ".join(res_aadh.get("errors", []))
+        + " "
+        + " ".join(c.get("detail", "") for c in res_aadh["authenticity"]["checks"])
+    ).lower()
+    assert "trust anchor" in msg_aadh or "certificate" in msg_aadh
+
+    token = _make_signed_einvoice_jwt({"SellerGstin": "27AAPFU0939F1ZV", "Irn": "a" * 64})
+    res_einv = verify_einvoice_qr(token)
+    assert res_einv["valid"] is False
+    assert res_einv["authenticity"]["level"] is None
+    msg_einv = (
+        " ".join(res_einv.get("errors", []))
+        + " "
+        + " ".join(c.get("detail", "") for c in res_einv["authenticity"]["checks"])
+    ).lower()
+    assert "trust anchor" in msg_einv or "certificate" in msg_einv
+
+
+def test_aadhaar_unsigned_reference_id_not_trusted() -> None:
+    """Signing only <UidData> must not trust an unsigned referenceId on <OfflinePaperlessKyc>."""
+    import xml.etree.ElementTree as ET
+
+    from signxml import XMLSigner, methods
+
+    root = ET.Element("OfflinePaperlessKyc", {"referenceId": "999920260515999999"})
+    uid = ET.SubElement(root, "UidData", {"Id": "uid_only"})
+    ET.SubElement(uid, "Poi", {"name": "Alice", "dob": "1990-01-01", "gender": "F"})
+    ET.SubElement(uid, "Poa", {"state": "Karnataka"})
+
+    signer = XMLSigner(
+        method=methods.detached,
+        signature_algorithm="rsa-sha256",
+        digest_algorithm="sha256",
+        c14n_algorithm="http://www.w3.org/2001/10/xml-exc-c14n#",
+    )
+    signed_root = signer.sign(
+        root,
+        key=UIDAI_PRIV_KEY.read_bytes(),
+        cert=UIDAI_PUB_CERT.read_bytes(),
+        reference_uri="#uid_only",
+    )
+    xml_str = ET.tostring(signed_root, encoding="unicode")
+    res = verify_aadhaar_offline_artifact(xml_str, cert_path=UIDAI_PUB_CERT)
+    if res["valid"]:
+        assert res["data"]["reference_id"] == ""
+        assert res["data"]["masked_aadhaar"] == "XXXXXXXXXXXX"
+
+
+def test_aadhaar_rejects_duplicate_ids_and_unsupported_transforms() -> None:
+    """Duplicate Id attributes and disallowed C14N/Transforms must fail closed."""
+    from mcp_india_stack.tools.verify_aadhaar_artifact import _verify_with_builtin
+
+    xml_signed = _make_signed_aadhaar_xml()
+
+    # Replace C14N algorithm with an unrecognized URI -> signxml must fail closed without builtin
+    bad_c14n = xml_signed.replace(
+        "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+        "http://example.invalid/custom-c14n",
+    )
+    bad_c14n = bad_c14n.replace(
+        "http://www.w3.org/2001/10/xml-exc-c14n#",
+        "http://example.invalid/custom-c14n",
+    )
+    res_c14n = verify_aadhaar_offline_artifact(bad_c14n, cert_path=UIDAI_PUB_CERT)
+    assert res_c14n["valid"] is False
+    assert res_c14n["authenticity"]["level"] is None
+
+    cert_bytes = UIDAI_PUB_CERT.read_bytes()
+    ok_builtin, _, err_builtin = _verify_with_builtin(bad_c14n, cert_bytes)
+    assert ok_builtin is False
+    assert err_builtin is not None
+
+    # Disallowed Transform URI inside Reference
+    bad_transform = xml_signed.replace(
+        "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+        "http://www.w3.org/TR/1999/REC-xslt-19991116",
+    )
+    res_xfm = verify_aadhaar_offline_artifact(bad_transform, cert_path=UIDAI_PUB_CERT)
+    assert res_xfm["valid"] is False
+    ok_xfm, _, _ = _verify_with_builtin(bad_transform, cert_bytes)
+    assert ok_xfm is False
+
+    # Duplicate Id attributes in builtin verifier
+    dup_id_xml = xml_signed.replace("<UidData", '<UidData Id="dup"', 1).replace(
+        "<Poi ", '<Poi Id="dup" ', 1
+    )
+    res_dup = verify_aadhaar_offline_artifact(dup_id_xml, cert_path=UIDAI_PUB_CERT)
+    assert res_dup["valid"] is False
+    ok_dup, _, _ = _verify_with_builtin(dup_id_xml, cert_bytes)
+    assert ok_dup is False
+
+
+def test_aadhaar_zip_bomb_and_size_limit_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Oversized XML or ZIP entries exceeding MAX_ARTIFACT_BYTES are rejected safely."""
+    import base64
+    import io
+    import zipfile
+
+    monkeypatch.setattr(
+        "mcp_india_stack.tools.verify_aadhaar_artifact.MAX_ARTIFACT_BYTES",
+        256,
+    )
+
+    xml_str = _make_signed_aadhaar_xml()
+    res_xml = verify_aadhaar_offline_artifact(xml_str, cert_path=UIDAI_PUB_CERT)
+    assert res_xml["valid"] is False
+    assert res_xml["authenticity"]["level"] is None
+    msg_xml = (
+        " ".join(res_xml.get("errors", []))
+        + " "
+        + " ".join(c.get("detail", "") for c in res_xml["authenticity"]["checks"])
+    ).lower()
+    assert "exceed" in msg_xml or "limit" in msg_xml or "size" in msg_xml
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("offlineaadhaar.xml", xml_str.encode("utf-8"))
+    zip_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    res_zip = verify_aadhaar_offline_artifact(zip_b64, cert_path=UIDAI_PUB_CERT)
+    assert res_zip["valid"] is False
+    assert res_zip["authenticity"]["level"] is None
+    msg_zip = (
+        " ".join(res_zip.get("errors", []))
+        + " "
+        + " ".join(c.get("detail", "") for c in res_zip["authenticity"]["checks"])
+    ).lower()
+    assert "exceed" in msg_zip or "limit" in msg_zip or "size" in msg_zip
+
+
+def test_einvoice_jwt_rejects_disallowed_alg_and_malformed_claims() -> None:
+    """alg=none, alg=HS256, non-dict claims, and invalid numeric claims must fail safely."""
+    import json
+
+    claims = {
+        "SellerGstin": "27AAPFU0939F1ZV",
+        "Irn": "b" * 64,
+        "TotInvVal": 100.0,
+        "ItemCnt": 1,
+    }
+    payload_b64 = _b64url_encode(json.dumps(claims).encode("utf-8"))
+
+    for alg in ("none", "HS256"):
+        hdr_b64 = _b64url_encode(json.dumps({"alg": alg, "typ": "JWT"}).encode("utf-8"))
+        token = f"{hdr_b64}.{payload_b64}.{_b64url_encode(b'fake')}"
+        res = verify_einvoice_qr(token, cert_path=NIC_PUB_CERT)
+        assert res["valid"] is False
+        assert res["authenticity"]["level"] is None
+
+    # Non-dict JSON claims signed with NIC private key
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    priv = serialization.load_pem_private_key(NIC_PRIV_KEY.read_bytes(), password=None)
+    rs256_hdr = _b64url_encode(json.dumps({"alg": "RS256", "typ": "JWT"}).encode("utf-8"))
+    list_payload = _b64url_encode(json.dumps(["not", "a", "dict"]).encode("utf-8"))
+    sig = priv.sign(
+        f"{rs256_hdr}.{list_payload}".encode("ascii"), padding.PKCS1v15(), hashes.SHA256()
+    )
+    res_list = verify_einvoice_qr(
+        f"{rs256_hdr}.{list_payload}.{_b64url_encode(sig)}", cert_path=NIC_PUB_CERT
+    )
+    assert res_list["valid"] is False
+    assert res_list["authenticity"]["level"] is None
+
+    # Signed valid structure but non-numeric TotInvVal should return valid=False cleanly
+    bad_num_token = _make_signed_einvoice_jwt(
+        {"SellerGstin": "27AAPFU0939F1ZV", "Irn": "c" * 64, "TotInvVal": "not-a-number"}
+    )
+    res_num = verify_einvoice_qr(bad_num_token, cert_path=NIC_PUB_CERT)
+    assert res_num["valid"] is False
+    assert res_num["authenticity"]["level"] is None

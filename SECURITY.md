@@ -10,8 +10,9 @@ We release patches for security vulnerabilities. Which versions are currently su
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 0.6.x   | :white_check_mark: |
-| < 0.6   | :x:                |
+| 0.8.x   | :white_check_mark: |
+| 0.7.x   | :x:                |
+| < 0.7   | :x:                |
 
 ## Active Security Controls
 

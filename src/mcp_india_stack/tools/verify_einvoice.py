@@ -65,6 +65,188 @@ def _compute_expected_irn(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest().lower(), fin_yr
 
 
+def _decode_einvoice_jwt(
+    input_text: str, checks: list[AuthenticityCheck]
+) -> tuple[dict[str, Any] | None, bytes, bytes, dict[str, Any] | None]:
+    """Parse and structurally validate NIC e-invoice RS256 JWT segments."""
+    parts = input_text.strip().split(".")
+    if len(parts) != 3:
+        checks.append(
+            AuthenticityCheck(
+                name="qr_jwt_structure",
+                passed=False,
+                level="A0",
+                detail=f"Expected 3 JWT segments separated by dots, got {len(parts)}",
+            )
+        )
+        auth = build_authenticity_envelope(
+            valid=False,
+            checks=checks,
+            source="National Informatics Centre (NIC) / GSTN e-Invoice System",
+            limitations=["invalid JWT structure"],
+        )
+        resp = build_response(
+            success=False,
+            data={"valid": False},
+            errors=["Invalid e-invoice QR format: expected signed JWT"],
+            source="offline_signature",
+            authenticity=auth,
+        )
+        resp["valid"] = False
+        return None, b"", b"", resp
+
+    header_b64, payload_b64, sig_b64 = parts
+    try:
+        header = json.loads(_base64url_decode(header_b64).decode("utf-8"))
+        claims = json.loads(_base64url_decode(payload_b64).decode("utf-8"))
+        if not isinstance(header, dict) or not isinstance(claims, dict):
+            raise ValueError("JWT header and claims must be JSON objects")
+        alg = header.get("alg")
+        if alg != "RS256":
+            raise ValueError(f"Unsupported or forbidden JWT algorithm: {alg!r}")
+        sig_bytes = _base64url_decode(sig_b64)
+        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+        checks.append(
+            AuthenticityCheck(
+                name="qr_jwt_structure",
+                passed=True,
+                level="A0",
+                detail=f"Signed JWT algorithm {alg}",
+            )
+        )
+        return claims, sig_bytes, signing_input, None
+    except Exception as exc:
+        checks.append(
+            AuthenticityCheck(
+                name="qr_jwt_structure",
+                passed=False,
+                level="A0",
+                detail=f"Failed decoding JWT segments: {exc}",
+            )
+        )
+        auth = build_authenticity_envelope(
+            valid=False,
+            checks=checks,
+            source="National Informatics Centre (NIC) / GSTN e-Invoice System",
+            limitations=["malformed JWT payload"],
+        )
+        resp = build_response(
+            success=False,
+            data={"valid": False},
+            errors=[f"Failed decoding e-invoice QR JWT: {exc}"],
+            source="offline_signature",
+            authenticity=auth,
+        )
+        resp["valid"] = False
+        return None, b"", b"", resp
+
+
+def _verify_einvoice_signature(
+    active_cert_path: Path,
+    using_default_cert: bool,
+    sig_bytes: bytes,
+    signing_input: bytes,
+    now: datetime.datetime,
+    errors: list[str],
+    checks: list[AuthenticityCheck],
+) -> tuple[bool, bool]:
+    """Validate trust anchor certificate window and verify RSA-PKCS1v15 signature."""
+    from cryptography import x509
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    if not active_cert_path.exists():
+        if using_default_cert:
+            errors.append(
+                f"Official NIC e-Invoice public trust anchor not found at default path "
+                f"'{active_cert_path}'. Supply the official NIC X.509 certificate via "
+                "cert_path (see docs/trust_anchors.md)."
+            )
+        else:
+            errors.append(f"Trust anchor certificate not found at '{active_cert_path}'")
+        checks.append(
+            AuthenticityCheck(
+                name="certificate_validity",
+                passed=False,
+                level="A3",
+                detail=f"Certificate file missing: {active_cert_path.name}",
+            )
+        )
+        return False, False
+
+    cert_valid = False
+    sig_verified = False
+    try:
+        cert = x509.load_pem_x509_certificate(active_cert_path.read_bytes())
+        if now < cert.not_valid_before_utc:
+            errors.append("NIC e-invoice certificate not yet valid")
+            checks.append(
+                AuthenticityCheck(
+                    name="certificate_validity",
+                    passed=False,
+                    level="A3",
+                    detail="certificate_not_yet_valid",
+                )
+            )
+        elif now > cert.not_valid_after_utc:
+            errors.append("NIC e-invoice certificate has expired")
+            checks.append(
+                AuthenticityCheck(
+                    name="certificate_validity",
+                    passed=False,
+                    level="A3",
+                    detail="certificate_expired",
+                )
+            )
+        else:
+            cert_valid = True
+            fp = cert.fingerprint(hashes.SHA256()).hex().upper()
+            checks.append(
+                AuthenticityCheck(
+                    name="certificate_validity",
+                    passed=True,
+                    level="A3",
+                    detail=f"Valid NIC certificate (SHA256: {fp[:16]}...)",
+                )
+            )
+
+        pub_key = cert.public_key()
+        if not isinstance(pub_key, rsa.RSAPublicKey):
+            raise ValueError("NIC e-invoice trust anchor must be an RSA public key")
+        pub_key.verify(sig_bytes, signing_input, padding.PKCS1v15(), hashes.SHA256())
+        sig_verified = True
+        checks.append(
+            AuthenticityCheck(
+                name="digital_signature_verification",
+                passed=True,
+                level="A3",
+                detail="NIC RSA-2048 digital signature verified",
+            )
+        )
+    except InvalidSignature:
+        errors.append("Cryptographic signature on e-invoice QR is invalid")
+        checks.append(
+            AuthenticityCheck(
+                name="digital_signature_verification",
+                passed=False,
+                level="A3",
+                detail="Invalid RSA signature",
+            )
+        )
+    except Exception as exc:
+        errors.append(f"Signature verification error: {exc}")
+        checks.append(
+            AuthenticityCheck(
+                name="digital_signature_verification",
+                passed=False,
+                level="A3",
+                detail=str(exc),
+            )
+        )
+    return cert_valid, sig_verified
+
+
 def verify_einvoice_qr(
     qr_text: str = "",
     *,
@@ -109,80 +291,14 @@ def verify_einvoice_qr(
             "authenticity": auth,
         }
 
-    from cryptography import x509
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import padding, rsa
-
     now = current_time or datetime.datetime.now(datetime.timezone.utc)
     checks: list[AuthenticityCheck] = []
     errors: list[str] = []
 
     # 1. Parse JWT structure
-    parts = input_text.strip().split(".")
-    if len(parts) != 3:
-        checks.append(
-            AuthenticityCheck(
-                name="qr_jwt_structure",
-                passed=False,
-                level="A0",
-                detail=f"Expected 3 JWT segments separated by dots, got {len(parts)}",
-            )
-        )
-        auth = build_authenticity_envelope(
-            valid=False,
-            checks=checks,
-            source="National Informatics Centre (NIC) / GSTN e-Invoice System",
-            limitations=["invalid JWT structure"],
-        )
-        resp = build_response(
-            success=False,
-            data={"valid": False},
-            errors=["Invalid e-invoice QR format: expected signed JWT"],
-            source="offline_signature",
-            authenticity=auth,
-        )
-        resp["valid"] = False
-        return resp
-
-    header_b64, payload_b64, sig_b64 = parts
-    try:
-        header = json.loads(_base64url_decode(header_b64).decode("utf-8"))
-        claims = json.loads(_base64url_decode(payload_b64).decode("utf-8"))
-        sig_bytes = _base64url_decode(sig_b64)
-        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-        checks.append(
-            AuthenticityCheck(
-                name="qr_jwt_structure",
-                passed=True,
-                level="A0",
-                detail=f"Signed JWT algorithm {header.get('alg', 'RS256')}",
-            )
-        )
-    except Exception as exc:
-        checks.append(
-            AuthenticityCheck(
-                name="qr_jwt_structure",
-                passed=False,
-                level="A0",
-                detail=f"Failed decoding JWT segments: {exc}",
-            )
-        )
-        auth = build_authenticity_envelope(
-            valid=False,
-            checks=checks,
-            source="National Informatics Centre (NIC) / GSTN e-Invoice System",
-            limitations=["malformed JWT payload"],
-        )
-        resp = build_response(
-            success=False,
-            data={"valid": False},
-            errors=[f"Failed decoding e-invoice QR JWT: {exc}"],
-            source="offline_signature",
-            authenticity=auth,
-        )
-        resp["valid"] = False
-        return resp
+    claims, sig_bytes, signing_input, err_resp = _decode_einvoice_jwt(input_text, checks)
+    if err_resp is not None or claims is None:
+        return err_resp or {"success": False, "valid": False}
 
     # 2. Extract Claims
     irn = str(claims.get("Irn", "")).strip()
@@ -191,8 +307,13 @@ def verify_einvoice_qr(
     doc_no = str(claims.get("DocNo", "")).strip()
     doc_typ = str(claims.get("DocTyp", "INV")).strip().upper()
     doc_dt = str(claims.get("DocDt", "")).strip()
-    tot_val = float(claims.get("TotInvVal", 0.0))
-    item_cnt = int(claims.get("ItemCnt", 0))
+    try:
+        tot_val = float(claims.get("TotInvVal", 0.0))
+        item_cnt = int(claims.get("ItemCnt", 0))
+    except (ValueError, TypeError) as exc:
+        errors.append(f"Invalid numeric claim in e-invoice QR payload: {exc}")
+        tot_val = 0.0
+        item_cnt = 0
     main_hsn = str(claims.get("MainHsnCode", "")).strip()
 
     # 3. GSTIN Validation & Cross-Check
@@ -286,100 +407,17 @@ def verify_einvoice_qr(
         )
     )
 
-    # 6. Load Certificate & Check Expiry
+    # 6. Load Certificate & Check Expiry + Signature
     active_cert_path = Path(cert_path) if cert_path else DEFAULT_NIC_CERT
-    cert_valid = False
-    sig_verified = False
-
-    if not active_cert_path.exists():
-        errors.append(f"Trust anchor certificate not found at '{active_cert_path}'")
-        checks.append(
-            AuthenticityCheck(
-                name="certificate_validity",
-                passed=False,
-                level="A3",
-                detail=f"Certificate file missing: {active_cert_path.name}",
-            )
-        )
-    else:
-        try:
-            cert_bytes = active_cert_path.read_bytes()
-            cert = x509.load_pem_x509_certificate(cert_bytes)
-
-            not_before = cert.not_valid_before_utc
-            not_after = cert.not_valid_after_utc
-
-            if now < not_before:
-                errors.append("NIC e-invoice certificate not yet valid")
-                checks.append(
-                    AuthenticityCheck(
-                        name="certificate_validity",
-                        passed=False,
-                        level="A3",
-                        detail="certificate_not_yet_valid",
-                    )
-                )
-            elif now > not_after:
-                errors.append("NIC e-invoice certificate has expired")
-                checks.append(
-                    AuthenticityCheck(
-                        name="certificate_validity",
-                        passed=False,
-                        level="A3",
-                        detail="certificate_expired",
-                    )
-                )
-            else:
-                cert_valid = True
-                fp = cert.fingerprint(hashes.SHA256()).hex().upper()
-                checks.append(
-                    AuthenticityCheck(
-                        name="certificate_validity",
-                        passed=True,
-                        level="A3",
-                        detail=f"Valid NIC certificate (SHA256: {fp[:16]}...)",
-                    )
-                )
-
-            # 7. Signature Verification
-            pub_key = cert.public_key()
-            if not isinstance(pub_key, rsa.RSAPublicKey):
-                raise ValueError("NIC e-invoice trust anchor must be an RSA public key")
-            pub_key.verify(
-                sig_bytes,
-                signing_input,
-                padding.PKCS1v15(),
-                hashes.SHA256(),
-            )
-            sig_verified = True
-            checks.append(
-                AuthenticityCheck(
-                    name="digital_signature_verification",
-                    passed=True,
-                    level="A3",
-                    detail="NIC RSA-2048 digital signature verified",
-                )
-            )
-        except InvalidSignature:
-            errors.append("Cryptographic signature on e-invoice QR is invalid")
-            checks.append(
-                AuthenticityCheck(
-                    name="digital_signature_verification",
-                    passed=False,
-                    level="A3",
-                    detail="Invalid RSA signature",
-                )
-            )
-        except Exception as exc:
-            errors.append(f"Signature verification error: {exc}")
-            checks.append(
-                AuthenticityCheck(
-                    name="digital_signature_verification",
-                    passed=False,
-                    level="A3",
-                    detail=str(exc),
-                )
-            )
+    cert_valid, sig_verified = _verify_einvoice_signature(
+        active_cert_path,
+        cert_path is None,
+        sig_bytes,
+        signing_input,
+        now,
+        errors,
+        checks,
+    )
 
     is_valid = cert_valid and sig_verified and len(errors) == 0
     limitations = [

@@ -4,6 +4,11 @@
       "key_id": "mcp-india-stack-ed25519-revoked-sample",
       "revoked_at": "2025-01-01T00:00:00Z",
       "reason": "Revoked for supply chain audit test suite"
+    },
+    {
+      "key_id": "mcp-india-stack-ed25519-primary",
+      "revoked_at": "2026-12-07T00:00:00Z",
+      "reason": "Revoked due to historic private key exposure in test suite"
     }
   ]
 }
