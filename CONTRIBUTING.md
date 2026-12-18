@@ -18,7 +18,7 @@ If you are participating through **ECWoC 2027**, follow this workflow so your PR
 1. **Pick or propose an issue first (required)**: Browse open issues or file one using [Bug report](.github/ISSUE_TEMPLATE/bug_report.md), [Tool request](.github/ISSUE_TEMPLATE/tool_request.md), or [Data update](.github/ISSUE_TEMPLATE/data_update.md). Comment on the issue with a concise plan and wait for a maintainer to **assign the issue to you** before opening a PR. Unassigned or duplicate program PRs may be closed without review.
 2. **One issue = one focused PR**: Work on one assigned issue at a time unless a maintainer approves parallel scope. Reference the issue in your PR description (`Closes #<issue>` or `Fixes #<issue>`). If an assigned issue goes inactive without progress, maintainers may reassign it so others are not blocked.
 3. **Zero low-effort or spam PRs**: Trivial typo/whitespace-only churn, speculative README edits, unrelated refactors bundled into a small fix, or unreviewed mass-generated AI submissions will be closed immediately. If you use AI coding tools, you are responsible for verifying, understanding, and locally testing every changed line.
-4. **Select the ECWoC track in the PR template**: Fill out [.github/pull_request_template.md](.github/pull_request_template.md), check **ECWoC 2027 Pro**, and confirm issue assignment so maintainers can verify scope cleanly.
+4. **Select the ECWoC track in the PR template**: Fill out [.github/pull_request_template.md](.github/pull_request_template.md), check **ECWoC 2027**, and confirm issue assignment so maintainers can verify scope cleanly.
 
 ### 2. Standard Community Pull Requests (Ongoing)
 
