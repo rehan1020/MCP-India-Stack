@@ -11,7 +11,7 @@ Both contribution tracks follow the exact same engineering quality bar, offline-
 
 ## Contribution Tracks
 
-### 1. Elite Coders Winter of Code (ECWoC) 2027 Pro
+### 1. Elite Coders Winter of Code (ECWoC) 2027
 
 If you are participating through **ECWoC 2027**, follow this workflow so your PR can be reviewed cleanly and credited without delays:
 
@@ -22,7 +22,7 @@ If you are participating through **ECWoC 2027**, follow this workflow so your PR
 
 ### 2. Standard Community Pull Requests (Ongoing)
 
-General open-source PRs outside ECWoC 2027 Pro are always welcome now and going forward:
+General open-source PRs outside ECWoC 2027 are always welcome now and going forward:
 
 - **Small fixes, tests, docs & hygiene**: You may open a PR directly for clear bug fixes, test coverage improvements, dependency hygiene, or factual documentation fixes (link any related issue if one exists).
 - **New tools, data refreshes & architecture changes**: Open a [Tool request](.github/ISSUE_TEMPLATE/tool_request.md) or [Data update](.github/ISSUE_TEMPLATE/data_update.md) issue first to align on input/output schemas, offline behavior, authenticity tier, and permission tier before writing implementation code.
