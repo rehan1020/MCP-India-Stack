@@ -2,7 +2,7 @@
 
 Welcome! **MCP India Stack** is open to contributions through both:
 
-1. **Elite Coders Winter of Code (ECWoC) 2027 Pro** — accepted open-source contribution program participants submitting scoped, assigned PRs.
+1. **Elite Coders Winter of Code (ECWoC) 2027** — accepted open-source contribution program participants submitting scoped, assigned PRs.
 2. **Standard Community Pull Requests** — regular open-source contributions from anyone, welcomed alongside the program and permanently going forward.
 
 Both contribution tracks follow the exact same engineering quality bar, offline-first invariants, security guarantees, and automated CI checks.
@@ -13,7 +13,7 @@ Both contribution tracks follow the exact same engineering quality bar, offline-
 
 ### 1. Elite Coders Winter of Code (ECWoC) 2027 Pro
 
-If you are participating through **ECWoC 2027 Pro**, follow this workflow so your PR can be reviewed cleanly and credited without delays:
+If you are participating through **ECWoC 2027**, follow this workflow so your PR can be reviewed cleanly and credited without delays:
 
 1. **Pick or propose an issue first (required)**: Browse open issues or file one using [Bug report](.github/ISSUE_TEMPLATE/bug_report.md), [Tool request](.github/ISSUE_TEMPLATE/tool_request.md), or [Data update](.github/ISSUE_TEMPLATE/data_update.md). Comment on the issue with a concise plan and wait for a maintainer to **assign the issue to you** before opening a PR. Unassigned or duplicate program PRs may be closed without review.
 2. **One issue = one focused PR**: Work on one assigned issue at a time unless a maintainer approves parallel scope. Reference the issue in your PR description (`Closes #<issue>` or `Fixes #<issue>`). If an assigned issue goes inactive without progress, maintainers may reassign it so others are not blocked.
