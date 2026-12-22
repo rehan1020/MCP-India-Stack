@@ -1,6 +1,12 @@
 """Tests for income tax calculator."""
 
-from mcp_india_stack.tools.income_tax import calculate_income_tax
+from mcp_india_stack.tools.income_tax import (
+    NEW_REGIME_SLABS,
+    OLD_REGIME_SLABS,
+    _compute_slab_tax,
+    _compute_surcharge_with_marginal_relief,
+    calculate_income_tax,
+)
 
 
 class TestNewRegimeRebate:
@@ -98,3 +104,50 @@ def test_80d_non_senior_capped_at_25k():
     )
     # Should be capped at ₹25,000
     assert result["old_regime"]["deductions"]["section_80d"] == 25_000
+
+
+class TestSurchargeMarginalRelief:
+    def test_marginal_relief_above_50l_uses_threshold_tax(self) -> None:
+        """Just above ₹50L, marginal relief uses tax at ₹50L rather than total-income base_tax."""
+        base_tax = _compute_slab_tax(5_001_000, NEW_REGIME_SLABS)
+        # Tax at ₹50L is 1,080,000; tax at ₹50,01,000 is 1,080,300.
+        # Max total (tax + surcharge) = 1,080,000 + 1,000 = 1,081,000 -> surcharge = 700.
+        surcharge = _compute_surcharge_with_marginal_relief(
+            5_001_000, base_tax, "new", slabs=NEW_REGIME_SLABS
+        )
+        assert surcharge == 700.0
+
+    def test_marginal_relief_above_1cr_uses_threshold_tax(self) -> None:
+        """Just above ₹1Cr, marginal relief uses tax + 10% surcharge at ₹1Cr."""
+        base_tax = _compute_slab_tax(10_001_000, NEW_REGIME_SLABS)
+        tax_at_1cr = _compute_slab_tax(10_000_000, NEW_REGIME_SLABS)
+        expected_limit = tax_at_1cr + round(tax_at_1cr * 0.10, 2) + 1_000
+        expected_surcharge = round(expected_limit - base_tax, 2)
+
+        surcharge = _compute_surcharge_with_marginal_relief(
+            10_001_000, base_tax, "new", slabs=NEW_REGIME_SLABS
+        )
+        assert surcharge == expected_surcharge
+
+    def test_calculate_income_tax_marginal_relief_new_and_old(self) -> None:
+        """End-to-end calculate_income_tax applies exact marginal relief in both regimes."""
+        new_res = calculate_income_tax(5_076_000, regime="new")["new_regime"]
+        # New regime: taxable = 5,001,000 (after ₹75K std deduction); tax at 50L = 1,080,000;
+        # base_tax = 1,080,300; excess over 50L = 1,000 -> limit = 1,081,000 -> surcharge = 700.
+        assert new_res["surcharge"] == 700.0
+
+        old_res = calculate_income_tax(5_051_000, regime="old")["old_regime"]
+        # Old regime: taxable = 5,001,000 (after ₹50K std deduction); excess over 50L = 1,000.
+        tax_at_50l_old = _compute_slab_tax(5_000_000, OLD_REGIME_SLABS["individual"])
+        expected_old_surcharge = round((tax_at_50l_old + 1_000) - old_res["tax_after_rebate"], 2)
+        assert old_res["surcharge"] == expected_old_surcharge
+
+    def test_gross_above_50l_with_taxable_below_50l_has_zero_surcharge(self) -> None:
+        """Gross income above ₹50L but taxable income <= ₹50L incurs zero surcharge."""
+        new_res = calculate_income_tax(5_050_000, regime="new")["new_regime"]
+        assert new_res["taxable_income"] == 4_975_000
+        assert new_res["surcharge"] == 0.0
+
+        old_res = calculate_income_tax(5_025_000, regime="old")["old_regime"]
+        assert old_res["taxable_income"] == 4_975_000
+        assert old_res["surcharge"] == 0.0

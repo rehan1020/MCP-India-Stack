@@ -108,6 +108,7 @@ def _compute_surcharge_with_marginal_relief(
     total_income: float,
     base_tax: float,
     regime: str,
+    slabs: list[tuple[float, float]] | None = None,
 ) -> float:
     """Compute surcharge with marginal relief if applicable."""
     surcharge_rate = _get_surcharge_rate(total_income, regime)
@@ -130,7 +131,7 @@ def _compute_surcharge_with_marginal_relief(
         # (base_tax_at_prev + prev_surcharge) + (income - prev_threshold)
         excess_income = total_income - prev_threshold
         tax_plus_surcharge = base_tax + surcharge
-        tax_at_prev = base_tax  # simplified — base tax at threshold would differ
+        tax_at_prev = _compute_slab_tax(prev_threshold, slabs) if slabs is not None else base_tax
         tax_plus_prev_surcharge = tax_at_prev + round(tax_at_prev * prev_rate, 2)
         marginal_limit = tax_plus_prev_surcharge + excess_income
 
@@ -165,7 +166,9 @@ def _compute_regime(
 
     tax_after_rebate = max(base_tax - rebate_87a, 0)
 
-    surcharge = _compute_surcharge_with_marginal_relief(gross_income, tax_after_rebate, regime_key)
+    surcharge = _compute_surcharge_with_marginal_relief(
+        taxable_income, tax_after_rebate, regime_key, slabs=slabs
+    )
     cess = round((tax_after_rebate + surcharge) * CESS_RATE, 2)
     total_tax = round(tax_after_rebate + surcharge + cess, 2)
 
