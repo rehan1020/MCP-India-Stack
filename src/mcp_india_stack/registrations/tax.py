@@ -186,7 +186,7 @@ def calculate_gst(
         float, Field(description="Base amount in rupees (or inclusive amount if flagged)")
     ],
     gst_rate: Annotated[
-        float, Field(description="GST rate as percentage: 0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28")
+        float, Field(description="GST rate as percentage: 0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28, 40")
     ],
     transaction_type: Annotated[
         str, Field(description="'intra_state' (CGST+SGST) or 'inter_state' (IGST)")

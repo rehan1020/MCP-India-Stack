@@ -63,3 +63,25 @@ def test_gst_zero_amount():
 def test_gst_negative_amount():
     result = calculate_gst(amount=-500, gst_rate=18)
     assert len(result.get("errors", [])) > 0
+
+
+def test_gst_40_percent_demerit_rate_intra_state():
+    # 40% slab for luxury/sin goods, in force since 22-09-2025 (Notification 9/2025-CT(R)).
+    result = calculate_gst(amount=1000, gst_rate=40, financial_year="2026-27")
+    assert result.get("errors") == []
+    assert result.get("cgst_amount") == 200
+    assert result.get("sgst_amount") == 200
+    assert result.get("total_amount") == 1400
+
+
+def test_gst_40_percent_demerit_rate_inter_state_inclusive():
+    result = calculate_gst(
+        amount=1400,
+        gst_rate=40,
+        transaction_type="inter_state",
+        amount_includes_gst=True,
+        financial_year="2026-27",
+    )
+    assert result.get("errors") == []
+    assert result.get("base_amount") == 1000
+    assert result.get("igst_amount") == 400

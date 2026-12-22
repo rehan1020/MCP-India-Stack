@@ -9,7 +9,9 @@ from mcp_india_stack.tools.rules_metadata import (
     validate_financial_year,
 )
 
-VALID_GST_RATES = [0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28]
+# 40% is the demerit rate from GST 2.0 (Notification 9/2025-CT(R), Sch III, w.e.f. 22-09-2025).
+# 12% and 28% stay for older financial years and the few entries still notified at those rates.
+VALID_GST_RATES = [0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28, 40]
 
 CESS_RATES: dict[str, float] = {
     "luxury_cars_above_4m": 0.20,

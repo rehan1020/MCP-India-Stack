@@ -593,7 +593,7 @@
           "type": "string"
         },
         "gst_rate": {
-          "description": "GST rate as percentage: 0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28",
+          "description": "GST rate as percentage: 0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28, 40",
           "title": "Gst Rate",
           "type": "number"
         },
