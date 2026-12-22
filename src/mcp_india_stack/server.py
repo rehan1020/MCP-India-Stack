@@ -193,6 +193,74 @@ Provide a consolidated report with:
 # ---------------------------------------------------------------------------
 
 
+class _BodySizeLimitError(Exception):
+    """Internal signal raised when a streamed HTTP request body exceeds max_body_size."""
+
+
+class _BodySizeLimitMiddleware:
+    """Pure ASGI middleware enforcing max_body_size on both Content-Length and chunked bodies."""
+
+    def __init__(self, app: Any, max_body_size: int = 1_048_576) -> None:
+        self.app = app
+        self.max_body_size = max_body_size
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("method", "GET").upper() not in (
+            "POST",
+            "PUT",
+            "PATCH",
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        from starlette.responses import JSONResponse
+
+        for name, value in scope.get("headers", ()):
+            if name.lower() == b"content-length":
+                raw_len = value.decode("latin-1").strip()
+                if raw_len:
+                    try:
+                        parsed_len = int(raw_len)
+                    except ValueError:
+                        resp = JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
+                        await resp(scope, receive, send)
+                        return
+                    if parsed_len < 0:
+                        resp = JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
+                        await resp(scope, receive, send)
+                        return
+                    if parsed_len > self.max_body_size:
+                        resp = JSONResponse({"error": "Payload too large"}, status_code=413)
+                        await resp(scope, receive, send)
+                        return
+                break
+
+        total_bytes = 0
+        response_started = False
+
+        async def bounded_receive() -> Any:
+            nonlocal total_bytes
+            message = await receive()
+            if message.get("type") == "http.request":
+                total_bytes += len(message.get("body", b""))
+                if total_bytes > self.max_body_size:
+                    raise _BodySizeLimitError()
+            return message
+
+        async def tracked_send(message: Any) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, bounded_receive, tracked_send)
+        except _BodySizeLimitError:
+            if not response_started:
+                resp = JSONResponse({"error": "Payload too large"}, status_code=413)
+                await resp(scope, receive, send)
+
+
 def create_sse_app(  # noqa: C901
     host: str = "127.0.0.1",
     port: int | None = None,
@@ -327,22 +395,6 @@ def create_sse_app(  # noqa: C901
     except ValueError:
         _max_body_size = 1048576
 
-    def _check_content_length(request: Request, max_body_size: int) -> JSONResponse | None:
-        if request.method not in ("POST", "PUT", "PATCH"):
-            return None
-        content_length = request.headers.get("content-length")
-        if not content_length:
-            return None
-        try:
-            parsed_len = int(content_length)
-        except ValueError:
-            return JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
-        if parsed_len < 0:
-            return JSONResponse({"error": "Invalid Content-Length"}, status_code=400)
-        if parsed_len > max_body_size:
-            return JSONResponse({"error": "Payload too large"}, status_code=413)
-        return None
-
     # --- D3: Rate limiting middleware (inner middleware) ---
     class _RateLimitMiddleware(BaseHTTPMiddleware):
         """Rate-limits validated requests using a bounded in-memory sliding window."""
@@ -374,8 +426,6 @@ def create_sse_app(  # noqa: C901
         async def dispatch(self, request: Request, call_next: Any) -> Any:
             if request.url.path in ("/health", "/health/", "/healthz", "/"):
                 return await call_next(request)
-            if err_resp := _check_content_length(request, self.max_body_size):
-                return err_resp
             key = self._get_key(request)
             now = time.monotonic()
             with self._lock:
@@ -428,8 +478,6 @@ def create_sse_app(  # noqa: C901
                 "/",
             ):
                 return await call_next(request)
-            if err_resp := _check_content_length(request, self.max_body_size):
-                return err_resp
             auth = request.headers.get("Authorization", "")
             valid = False
             if auth.startswith("Bearer "):
@@ -481,6 +529,10 @@ def create_sse_app(  # noqa: C901
     # RateLimit keys on caller-supplied tokens, so it must sit inside Auth.
     _rate_key = (
         "key:" + hashlib.sha256(_api_key.encode("utf-8")).hexdigest()[:16] if _api_key else None
+    )
+    sse_app_instance.add_middleware(
+        _BodySizeLimitMiddleware,
+        max_body_size=_max_body_size,
     )
     sse_app_instance.add_middleware(
         _RateLimitMiddleware,
