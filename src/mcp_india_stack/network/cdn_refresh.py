@@ -16,6 +16,7 @@ Enforces:
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime
 import gzip
@@ -24,10 +25,12 @@ import io
 import json
 import logging
 import os
+import sys
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -47,15 +50,19 @@ ALLOWED_HOSTS = {
     "raw.githubusercontent.com",
     "github.com",
     "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
 }
 
 CONNECT_TIMEOUT = 5.0
 READ_TIMEOUT = 10.0
 MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50MB
 MAX_DECOMPRESSED_BYTES = 100 * 1024 * 1024  # 100MB
+_MAX_REDIRECTS = 5
 
 _last_refresh_error: str | None = None
 _error_lock = threading.Lock()
+_thread_locks: dict[str, threading.Lock] = {}
+_thread_locks_guard = threading.Lock()
 
 
 class CdnRefreshError(Exception):
@@ -149,22 +156,26 @@ def _validate_schema(dataset_name: str, raw_data: bytes) -> None:
         raise CdnRefreshError(f"Payload for '{dataset_name}' contains no valid data rows")
 
 
+def _is_allowed_redirect_target(initial_host: str | None, target_url: str) -> None:
+    """Validate that a redirect target uses HTTPS and an initial or allowlisted host."""
+    target_parsed = urlparse(target_url)
+    if target_parsed.scheme != "https":
+        raise CdnRefreshError(f"HTTP downgrade redirect rejected: {target_url}")
+    if target_parsed.hostname != initial_host and target_parsed.hostname not in ALLOWED_HOSTS:
+        raise CdnRefreshError(
+            f"Rejecting cross-host redirect from {initial_host} to {target_parsed.hostname}"
+        )
+
+
 def _validate_url_and_redirects(
     url: str,
     mock_redirect_chain: list[str] | None,
 ) -> None:
     """Validate URL schemes, allowlisted hosts, and redirect safety."""
     if mock_redirect_chain:
-        initial_url = mock_redirect_chain[0]
-        initial_host = urlparse(initial_url).hostname
+        initial_host = urlparse(mock_redirect_chain[0]).hostname
         for target_url in mock_redirect_chain[1:]:
-            target_parsed = urlparse(target_url)
-            if target_parsed.scheme != "https":
-                raise CdnRefreshError(f"HTTP downgrade redirect rejected: {target_url}")
-            if target_parsed.hostname != initial_host:
-                raise CdnRefreshError(
-                    f"Rejecting cross-host redirect from {initial_host} to {target_parsed.hostname}"
-                )
+            _is_allowed_redirect_target(initial_host, target_url)
 
     parsed = urlparse(url)
     if parsed.scheme != "https":
@@ -174,32 +185,51 @@ def _validate_url_and_redirects(
         raise CdnRefreshError(f"Host '{parsed.hostname}' not in allowlist: {ALLOWED_HOSTS}")
 
 
+def _read_bounded_stream(resp: httpx.Response) -> bytes:
+    """Stream response body while enforcing MAX_DOWNLOAD_BYTES before full buffering."""
+    content_length = resp.headers.get("Content-Length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_DOWNLOAD_BYTES:
+                raise CdnRefreshError(
+                    f"Download oversized: Content-Length {content_length} "
+                    f"exceeds cap {MAX_DOWNLOAD_BYTES}"
+                )
+        except ValueError:
+            pass
+
+    buf = bytearray()
+    for chunk in resp.iter_bytes():
+        buf.extend(chunk)
+        if len(buf) > MAX_DOWNLOAD_BYTES:
+            raise CdnRefreshError(
+                f"Download oversized: {len(buf)} bytes exceeds cap {MAX_DOWNLOAD_BYTES}"
+            )
+    return bytes(buf)
+
+
 def _fetch_from_cdn(url: str) -> bytes:
-    """Fetch raw dataset bytes from CDN using httpx with redirect checks."""
-    parsed = urlparse(url)
+    """Fetch raw dataset bytes from CDN using bounded streaming and allowlisted redirects."""
+    current_url = url
     with httpx.Client(
         timeout=httpx.Timeout(READ_TIMEOUT, connect=CONNECT_TIMEOUT),
         follow_redirects=False,
     ) as client:
-        resp = client.get(url)
-        if 300 <= resp.status_code < 400:
-            location = resp.headers.get("Location", "")
-            loc_parsed = urlparse(location)
-            if loc_parsed.scheme != "https":
-                raise CdnRefreshError(f"HTTP downgrade redirect rejected: {location}")
-            if loc_parsed.hostname != parsed.hostname:
-                raise CdnRefreshError(
-                    f"cross-host redirect rejected: {parsed.hostname} -> {loc_parsed.hostname}"
-                )
-            resp = client.get(location)
+        for _ in range(_MAX_REDIRECTS + 1):
+            with client.stream("GET", current_url) as resp:
+                if 300 <= resp.status_code < 400:
+                    location = resp.headers.get("Location", "").strip()
+                    if not location:
+                        raise CdnRefreshError("Redirect response missing Location header")
+                    next_url = urljoin(current_url, location)
+                    _is_allowed_redirect_target(urlparse(current_url).hostname, next_url)
+                    current_url = next_url
+                    continue
 
-        resp.raise_for_status()
-        raw_data = resp.content
-        if len(raw_data) > MAX_DOWNLOAD_BYTES:
-            raise CdnRefreshError(
-                f"Download oversized: {len(raw_data)} bytes exceeds cap {MAX_DOWNLOAD_BYTES}"
-            )
-        return raw_data
+                resp.raise_for_status()
+                return _read_bounded_stream(resp)
+
+    raise CdnRefreshError(f"Too many redirects (>{_MAX_REDIRECTS}) for {url}")
 
 
 def _atomic_cache_write(
@@ -287,7 +317,74 @@ def _verify_incoming_manifest(
             )
 
 
-def refresh_dataset(
+def _get_thread_lock(dataset_name: str) -> threading.Lock:
+    """Return the process-local mutex for a dataset."""
+    with _thread_locks_guard:
+        lock = _thread_locks.get(dataset_name)
+        if lock is None:
+            lock = threading.Lock()
+            _thread_locks[dataset_name] = lock
+        return lock
+
+
+@contextlib.contextmanager
+def _acquire_refresh_lock(dataset_name: str) -> Iterator[bool]:
+    """Acquire non-blocking thread and OS file locks for dataset refresh."""
+    thread_lock = _get_thread_lock(dataset_name)
+    if not thread_lock.acquire(blocking=False):
+        yield False
+        return
+
+    lock_handle: Any = None
+    os_locked = False
+    try:
+        cache_dir = get_cache_dir()
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = cache_dir / f".{dataset_name}.refresh.lock"
+        lock_handle = lock_path.open("a+b")
+        fd = lock_handle.fileno()
+
+        if sys.platform == "win32":
+            import msvcrt
+
+            try:
+                lock_handle.seek(0)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                os_locked = True
+            except OSError:
+                yield False
+                return
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                os_locked = True
+            except OSError:
+                yield False
+                return
+
+        yield True
+    finally:
+        if os_locked and lock_handle is not None:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    lock_handle.seek(0)
+                    msvcrt.locking(lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        if lock_handle is not None:
+            lock_handle.close()
+        thread_lock.release()
+
+
+def refresh_dataset(  # noqa: C901
     dataset_name: str,
     *,
     url_override: str | None = None,
@@ -314,44 +411,55 @@ def refresh_dataset(
     config = DATASET_CONFIG[dataset_name]
     url = url_override or config["cdn_url"]
 
-    try:
-        _check_version_anti_rollback(dataset_name, mock_version, current_version, mock_manifest)
-        _validate_url_and_redirects(url, mock_redirect_chain)
+    with _acquire_refresh_lock(dataset_name) as acquired:
+        if not acquired:
+            logger.info("Refresh lock held for '%s'; skipping concurrent refresh", dataset_name)
+            return False
 
-        if mock_payload is not None:
-            if len(mock_payload) > MAX_DOWNLOAD_BYTES:
-                raise CdnRefreshError(
-                    f"Payload oversized: {len(mock_payload)} bytes exceeds size cap"
-                )
-            raw_data = mock_payload
-        else:
-            raw_data = _fetch_from_cdn(url)
+        try:
+            _check_version_anti_rollback(dataset_name, mock_version, current_version, mock_manifest)
+            _validate_url_and_redirects(url, mock_redirect_chain)
 
-        if mock_manifest is not None:
-            _verify_incoming_manifest(dataset_name, raw_data, mock_manifest)
+            if mock_payload is not None:
+                if len(mock_payload) > MAX_DOWNLOAD_BYTES:
+                    raise CdnRefreshError(
+                        f"Payload oversized: {len(mock_payload)} bytes exceeds size cap"
+                    )
+                raw_data = mock_payload
+            else:
+                raw_data = _fetch_from_cdn(url)
 
-        _validate_schema(dataset_name, raw_data)
-        _atomic_cache_write(
-            dataset_name,
-            config["cache_filename"],
-            raw_data,
-            mock_crash_before_replace,
-        )
-        if mock_manifest is not None:
+            if mock_manifest is not None:
+                _verify_incoming_manifest(dataset_name, raw_data, mock_manifest)
+
+            _validate_schema(dataset_name, raw_data)
             _atomic_cache_write(
                 dataset_name,
-                f"{config['cache_filename']}.manifest.json",
-                json.dumps(mock_manifest, indent=2).encode("utf-8"),
-                False,
+                config["cache_filename"],
+                raw_data,
+                mock_crash_before_replace,
             )
+            if mock_manifest is not None:
+                _atomic_cache_write(
+                    dataset_name,
+                    f"{config['cache_filename']}.manifest.json",
+                    json.dumps(mock_manifest, indent=2).encode("utf-8"),
+                    False,
+                )
+            elif mock_payload is None:
+                logger.warning(
+                    "Refreshed '%s' without a signed manifest; get_dataset_path() will "
+                    "continue using bundled data until a signed manifest is present",
+                    dataset_name,
+                )
 
-        set_last_refresh_error(None)
-        logger.info("Successfully refreshed dataset '%s'", dataset_name)
-        return True
-    except CdnRefreshError as exc:
-        set_last_refresh_error(str(exc))
-        raise
-    except Exception as exc:
-        err = f"Failed refreshing '{dataset_name}': {exc}"
-        set_last_refresh_error(err)
-        raise CdnRefreshError(err) from exc
+            set_last_refresh_error(None)
+            logger.info("Successfully refreshed dataset '%s'", dataset_name)
+            return True
+        except CdnRefreshError as exc:
+            set_last_refresh_error(str(exc))
+            raise
+        except Exception as exc:
+            err = f"Failed refreshing '{dataset_name}': {exc}"
+            set_last_refresh_error(err)
+            raise CdnRefreshError(err) from exc

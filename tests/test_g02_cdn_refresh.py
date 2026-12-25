@@ -6,10 +6,13 @@ import socket
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
+from mcp_india_stack.network import cdn_refresh
 from mcp_india_stack.network.cdn_refresh import (
     CdnRefreshError,
+    _acquire_refresh_lock,
     refresh_dataset,
 )
 from mcp_india_stack.server import server_status
@@ -170,3 +173,89 @@ def test_g2_concurrent_refresh_locking(monkeypatch: pytest.MonkeyPatch, tmp_path
     # Test that running refresh with lock already held yields safe handling
     success = refresh_dataset("ifsc", simulate_lock_contention=True)
     assert success is False
+
+
+def test_g2_allows_allowlisted_cross_host_redirect(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Allows HTTPS redirects to another host in ALLOWED_HOSTS (e.g. GitHub Releases)."""
+    monkeypatch.delenv("MCP_INDIA_STACK_NO_AUTO_UPDATE", raising=False)
+    monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(tmp_path))
+
+    valid_csv = (
+        b"BANK,IFSC,BRANCH,CENTRE,DISTRICT,STATE,ADDRESS,CONTACT,UPI,RTGS,CITY,NEFT,IMPS,MICR\n"
+        b"TestBank,TEST0001,Main,Centre,Dist,State,Addr,123,true,true,City,true,true,123\n"
+    )
+    redirect_target = "https://release-assets.githubusercontent.com/razorpay/ifsc/IFSC.csv"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "github.com":
+            return httpx.Response(302, headers={"Location": redirect_target})
+        if request.url.host == "release-assets.githubusercontent.com":
+            return httpx.Response(200, content=valid_csv)
+        return httpx.Response(404)
+
+    real_client = httpx.Client
+
+    def mock_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", mock_client)
+
+    assert refresh_dataset("ifsc") is True
+    assert (tmp_path / "IFSC.csv").read_bytes() == valid_csv
+
+
+def test_g2_streams_and_aborts_oversized_response_early(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Aborts streaming download as soon as accumulated bytes exceed MAX_DOWNLOAD_BYTES."""
+    monkeypatch.delenv("MCP_INDIA_STACK_NO_AUTO_UPDATE", raising=False)
+    monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(cdn_refresh, "MAX_DOWNLOAD_BYTES", 1024)
+
+    chunks_yielded = 0
+
+    class _ChunkStream(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            nonlocal chunks_yielded
+            for _ in range(10):
+                chunks_yielded += 1
+                yield b"A" * 512
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_ChunkStream())
+
+    real_client = httpx.Client
+
+    def mock_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", mock_client)
+
+    with pytest.raises(CdnRefreshError, match="oversized"):
+        refresh_dataset("ifsc")
+
+    # Should abort after 3 chunks (1536 > 1024), not read all 10 chunks
+    assert chunks_yielded < 10
+
+
+def test_g2_real_lock_prevents_concurrent_refresh(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Real lock prevents concurrent refresh without relying on simulate_lock_contention."""
+    monkeypatch.delenv("MCP_INDIA_STACK_NO_AUTO_UPDATE", raising=False)
+    monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(tmp_path))
+
+    valid_payload = (
+        b"BANK,IFSC,BRANCH,CENTRE,DISTRICT,STATE,ADDRESS,CONTACT,UPI,RTGS,CITY,NEFT,IMPS,MICR\n"
+        b"NewBank,IFSC0002,Main,Centre,Dist,State,Addr,123,true,true,City,true,true,123\n"
+    )
+
+    with _acquire_refresh_lock("ifsc") as acquired:
+        assert acquired is True
+        assert refresh_dataset("ifsc", mock_payload=valid_payload) is False
+
+    assert not (tmp_path / "IFSC.csv").exists()
