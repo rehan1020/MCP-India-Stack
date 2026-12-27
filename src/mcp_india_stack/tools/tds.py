@@ -219,8 +219,8 @@ def calculate_tds(  # noqa: C901
         tds_applicable = single_threshold_crossed or aggregate_threshold_crossed
 
         if not tds_applicable:
-            return {
-                "financial_year": "2025-26",
+            res_dict = {
+                "financial_year": financial_year,
                 "section": section,
                 "description": description,
                 "payment_amount": payment_amount,
@@ -238,6 +238,7 @@ def calculate_tds(  # noqa: C901
                 "errors": [],
                 "disclaimer": DISCLAIMER,
             }
+            return attach_rule_metadata(res_dict, "tds", financial_year)
 
         # Calculate TDS
         if pan_available:
