@@ -125,3 +125,21 @@ class TestEdgeCases:
     def test_tds_none_amount(self) -> None:
         result = calculate_tds("194C_individual", None, pan_available=True)
         assert len(result["errors"]) > 0
+
+
+class TestBelowThresholdMetadata:
+    """Issue #44: the below-threshold path must honour financial_year and carry the rule metadata."""
+
+    def test_below_threshold_honours_financial_year(self) -> None:
+        result = calculate_tds(
+            "194C_individual", 20_000, pan_available=True, financial_year="2026-27"
+        )
+        assert result["tds_applicable"] is False
+        assert result["financial_year"] == "2026-27"
+
+    def test_below_threshold_has_the_same_shape_as_an_applicable_result(self) -> None:
+        below = calculate_tds("194C_individual", 20_000, pan_available=True)
+        applicable = calculate_tds("194C_individual", 50_000, pan_available=True)
+        assert set(below) == set(applicable)
+        for key in ("rules_version", "effective_from", "effective_to", "source_ref"):
+            assert below[key] == applicable[key]
