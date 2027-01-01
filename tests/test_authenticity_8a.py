@@ -110,16 +110,22 @@ class TestSemanticRules:
         mobile_rec = {"user_id": 123, "phone": "9876543210"}
         assert compute_evidence_hash(mobile_rec) is None
 
-        # Legitimate public directory entry (e.g. IFSC directory record)
+        # Legitimate public directory entry (e.g. IFSC directory record with boolean UPI flag)
         public_rec = {
             "BANK": "HDFC BANK",
             "BRANCH": "MUMBAI MAIN",
             "CITY": "MUMBAI",
             "STATE": "MAHARASHTRA",
+            "UPI": "true",
         }
         digest = compute_evidence_hash(public_rec)
         assert digest is not None
         assert digest.startswith("sha256:")
+
+        # Personal UPI VPA values must still be rejected by Rule R4
+        assert compute_evidence_hash({"upi": "alice@okaxis", "bank": "HDFC"}) is None
+        assert compute_evidence_hash({"vpa": "bob@icici"}) is None
+        assert compute_evidence_hash({"upi_id": "carol@sbi"}) is None
 
     def test_r5_output_is_deterministic(self) -> None:
         """R5: output is deterministic given identical inputs and as_of."""

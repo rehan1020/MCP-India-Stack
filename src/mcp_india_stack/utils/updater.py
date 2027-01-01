@@ -5,7 +5,11 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from mcp_india_stack.authenticity.manifest import get_cached_manifest, verify_dataset_file
+from mcp_india_stack.authenticity.manifest import (
+    get_bundled_manifest,
+    get_cached_manifest,
+    verify_dataset_file,
+)
 from mcp_india_stack.utils.cache import get_cache_dir
 from mcp_india_stack.utils.datasets import DATASET_CONFIG
 
@@ -38,6 +42,24 @@ def get_dataset_path(dataset_name: str) -> Path:
     cached_m = get_cached_manifest(dataset_name)
 
     if cache_file.exists() and cached_m is not None:
+        bundled_m = get_bundled_manifest(dataset_name)
+        if bundled_m is not None:
+            try:
+                if int(cached_m.get("version", 0)) < int(bundled_m.get("version", 0)):
+                    logger.warning(
+                        "Cached dataset '%s' version %s older than bundled %s; using bundled",
+                        dataset_name,
+                        cached_m.get("version"),
+                        bundled_m.get("version"),
+                    )
+                    return _bundled_path(dataset_name)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "Cached dataset '%s' has invalid version metadata; using bundled copy",
+                    dataset_name,
+                )
+                return _bundled_path(dataset_name)
+
         ok, msg = verify_dataset_file(dataset_name, cache_file, cached_m)
         if ok:
             return cache_file

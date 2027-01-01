@@ -25,11 +25,11 @@ def normalize_input(value: str, input_type: str) -> dict[str, Any]:
     Returns:
         Dict with normalized_input and original_input
     """
-    if not value:
+    if value is None or value == "":
         return {"original_input": "", "normalized_input": "", "warnings": []}
 
-    original = value
-    normalized = value.strip()
+    original = value if isinstance(value, str) else str(value)
+    normalized = original.strip()
     warnings = []
 
     # Collapse internal spaces
@@ -41,13 +41,13 @@ def normalize_input(value: str, input_type: str) -> dict[str, Any]:
         # Remove hyphens and dots for continuous string format
         normalized = normalized.replace("-", "").replace(".", "")
     elif input_type == "aadhaar":
-        # Aadhaar: keep only digits
-        normalized = re.sub(r"[^0-9]", "", normalized)
+        # Strip only spaces and hyphens so invalid non-digit characters fail downstream validation
+        normalized = re.sub(r"[\s\-]", "", normalized)
     elif input_type == "upi":
         # UPI: lowercase the handle, keep @ symbol
         normalized = normalized.lower()
     elif input_type == "pincode":
-        # Pincode: keep only digits
+        # Pincode: extract numeric digits (e.g. "110 001 (Delhi)" -> "110001")
         normalized = re.sub(r"[^0-9]", "", normalized)
 
     # Warn if normalization made significant changes

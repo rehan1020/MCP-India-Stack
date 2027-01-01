@@ -432,3 +432,10 @@ class TestBbpsTool:
 
         result = lookup_bbps_biller()
         assert "categories" in result
+
+
+def test_normalize_pincode_int_coercion() -> None:
+    from mcp_india_stack.normalization import normalize_pincode
+
+    assert normalize_pincode(400001)["normalized_input"] == "400001"  # type: ignore[arg-type]
+    assert normalize_pincode("110 001 (Delhi)")["normalized_input"] == "110001"

@@ -851,3 +851,63 @@ def test_einvoice_jwt_rejects_disallowed_alg_and_malformed_claims() -> None:
     res_num = verify_einvoice_qr(bad_num_token, cert_path=NIC_PUB_CERT)
     assert res_num["valid"] is False
     assert res_num["authenticity"]["level"] is None
+
+
+def test_aadhaar_zip_edge_cases_uppercase_missing_and_encrypted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Case-insensitive .XML works; bad ZIP / missing XML / bad share_code return clear errors."""
+    import base64
+    import io
+    import zipfile
+
+    xml_str = _make_signed_aadhaar_xml(ref_id="777720260515123456")
+
+    # 1. Uppercase .XML archive should unpack and verify cleanly
+    buf_upper = io.BytesIO()
+    with zipfile.ZipFile(buf_upper, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("OFFLINE_KYC.XML", xml_str.encode("utf-8"))
+    res_upper = verify_aadhaar_offline_artifact(
+        base64.b64encode(buf_upper.getvalue()).decode("ascii"), cert_path=UIDAI_PUB_CERT
+    )
+    assert res_upper["valid"] is True
+    assert res_upper["authenticity"]["level"] == "A3"
+
+    # 2. ZIP without any XML entry
+    buf_no_xml = io.BytesIO()
+    with zipfile.ZipFile(buf_no_xml, "w") as zf:
+        zf.writestr("README.txt", b"hello")
+    res_no_xml = verify_aadhaar_offline_artifact(
+        base64.b64encode(buf_no_xml.getvalue()).decode("ascii"), cert_path=UIDAI_PUB_CERT
+    )
+    assert res_no_xml["valid"] is False
+    assert "does not contain an xml" in " ".join(res_no_xml.get("errors", [])).lower()
+
+    # 3. Corrupted ZIP header starting with PK\x03\x04
+    res_bad_zip = verify_aadhaar_offline_artifact(
+        base64.b64encode(b"PK\x03\x04not-a-valid-zip").decode("ascii"), cert_path=UIDAI_PUB_CERT
+    )
+    assert res_bad_zip["valid"] is False
+    assert "zip" in " ".join(res_bad_zip.get("errors", [])).lower()
+
+    # 4. Non-ASCII share_code rejected cleanly
+    res_non_ascii = verify_aadhaar_offline_artifact(
+        base64.b64encode(buf_upper.getvalue()).decode("ascii"),
+        share_code="१२३४",
+        cert_path=UIDAI_PUB_CERT,
+    )
+    assert res_non_ascii["valid"] is False
+    assert "ascii" in " ".join(res_non_ascii.get("errors", [])).lower()
+
+    # 5. Encrypted ZIP password error (RuntimeError) returns clear share_code message
+    def _raise_bad_pw(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("Bad password for file OFFLINE_KYC.XML")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", _raise_bad_pw)
+    res_bad_pw = verify_aadhaar_offline_artifact(
+        base64.b64encode(buf_upper.getvalue()).decode("ascii"),
+        share_code="9999",
+        cert_path=UIDAI_PUB_CERT,
+    )
+    assert res_bad_pw["valid"] is False
+    assert "share_code" in " ".join(res_bad_pw.get("errors", [])).lower()

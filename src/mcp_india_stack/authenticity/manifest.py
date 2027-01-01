@@ -83,7 +83,7 @@ def load_verifying_keys() -> dict[str, VerifyingKey]:
             res[k.key_id] = k
         return res
     except Exception as exc:
-        logger.error("Failed loading verifying keys from %s: %exc", keys_file, exc)
+        logger.error("Failed loading verifying keys from %s: %s", keys_file, exc)
         return {}
 
 
@@ -189,6 +189,13 @@ def verify_dataset_file(
     current_time: datetime.datetime | None = None,
 ) -> tuple[bool, str]:
     """Verify a dataset file against its signed manifest."""
+    if str(manifest.get("name", "")) != dataset_name:
+        return (
+            False,
+            f"Manifest dataset name mismatch: expected '{dataset_name}', "
+            f"got '{manifest.get('name')}'",
+        )
+
     sig_ok, sig_msg = verify_manifest_signature(manifest, current_time=current_time)
     if not sig_ok:
         return False, f"Manifest signature check failed: {sig_msg}"
@@ -332,7 +339,20 @@ def get_dataset_security_status() -> dict[str, Any]:
 
 def verify_dataset_integrity(dataset_name: str, file_path: Path) -> None:
     """Assert dataset integrity based on policy (MCP_INDIA_STACK_REQUIRE_SIGNED_DATA)."""
-    manifest = get_cached_manifest(dataset_name) or get_bundled_manifest(dataset_name)
+    manifest: dict[str, Any] | None
+    if dataset_name in DATASET_CONFIG:
+        config = DATASET_CONFIG[dataset_name]
+        bundled_file = (DATA_DIR / config["bundled_path"].removeprefix("data/")).resolve()
+        cache_file = (get_cache_dir() / config["cache_filename"]).resolve()
+        resolved = file_path.resolve()
+        if resolved == bundled_file:
+            manifest = get_bundled_manifest(dataset_name)
+        elif resolved == cache_file:
+            manifest = get_cached_manifest(dataset_name)
+        else:
+            manifest = get_cached_manifest(dataset_name) or get_bundled_manifest(dataset_name)
+    else:
+        manifest = get_cached_manifest(dataset_name) or get_bundled_manifest(dataset_name)
     require_signed = os.environ.get("MCP_INDIA_STACK_REQUIRE_SIGNED_DATA") == "1"
 
     if manifest is None:
