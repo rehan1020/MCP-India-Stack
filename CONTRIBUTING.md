@@ -1,28 +1,53 @@
 # Contributing to MCP India Stack
 
-Welcome! **MCP India Stack** is open to contributions through both:
+Welcome! **MCP India Stack** is open to contributions through:
 
-1. **Elite Coders Winter of Code (ECWoC) 2027** — accepted open-source contribution program participants submitting scoped, assigned PRs.
-2. **Standard Community Pull Requests** — regular open-source contributions from anyone, welcomed alongside the program and permanently going forward.
+1. **Social Winter of Code (SWoC) 2027 (Season 7)** — official [`swoc.in`](https://www.swoc.in) participants contributing to assigned issues under Project Admin review (`rehan1020/mcp-india-stack`).
+2. **Elite Coders Winter of Code (ECWoC) 2027** — accepted open-source contribution program participants submitting scoped, assigned PRs (`woc-2027`).
+3. **Standard Community Pull Requests** — regular open-source contributions from anyone, welcomed alongside these programs and permanently going forward.
 
-Both contribution tracks follow the exact same engineering quality bar, offline-first invariants, security guarantees, and automated CI checks.
+All contribution tracks follow the exact same engineering quality bar, offline-first invariants, security guarantees, and automated CI checks.
 
 ---
 
 ## Contribution Tracks
 
-### 1. Elite Coders Winter of Code (ECWoC) 2027
+### 1. Social Winter of Code (SWoC) 2027
 
-If you are participating through **ECWoC 2027**, follow this workflow so your PR can be reviewed cleanly and credited without delays:
+**Project Admin**: `@rehan1020` (Rehan Shashi) | **Official Portal**: [`https://www.swoc.in`](https://www.swoc.in)
+
+Both contributors and maintainers/Project Admins must follow SWoC 2027 platform and audit rules so every valid PR counts cleanly toward the leaderboard:
+
+#### Contributor Rules (SWoC 2027)
+1. **Verify registration & exact GitHub handle case**: Register on [`https://www.swoc.in`](https://www.swoc.in) using your **exact GitHub username casing** (capitalization matters — case mismatches, unregistered accounts, bots, blacklisted users, and Mentor/Project Admin handles earn `0` contributor points). Check your eligibility status at [`https://www.swoc.in/check-status`](https://www.swoc.in/check-status).
+2. **Official coding window**: Only pull requests **merged between 1 January 2027 and 30 March 2027** count toward SWoC 2027 leaderboard scores (live score updates begin 5 January 2027). Unmerged, draft, or closed PRs earn `0` points.
+3. **Get assigned to an issue before opening a PR (required)**: Comment on an open issue (or file one first using the issue templates) outlining your planned technical approach, and **wait for the Project Admin or a Mentor to assign the issue to you** before writing/submitting code. Unassigned or duplicate PRs will be closed without review. Keep concurrent assigned issues focused (`1–2` active issues at a time); stale claims without progress may be unassigned so others are not blocked.
+4. **One issue = one focused PR**: Reference the assigned issue in your PR description (`Closes #<issue>` or `Fixes #<issue>`). Complete [.github/pull_request_template.md](.github/pull_request_template.md) and check the **SWoC 2027** track box.
+5. **No spam, point-farming, plagiarism, or bulk PR bursts**:
+   - Do **not** submit trivial whitespace/typo churn, split tiny edits across multiple PRs, copy another participant's PR, or create bulk single-day PR bursts (`5+` PRs/day triggers SWoC integrity flags).
+   - AI coding assistants may only be used responsibly: you retain **100% accountability** for every submitted line, must test all changes locally, and must be able to explain your implementation during review. Unreviewed bulk AI-generated PRs are treated as spam and risk blacklisting.
+
+#### Scoring Labels & Project Admin / Review Rules (SWoC 2027)
+- **Required PR labels**: Project Admins / maintainers label every qualifying **PR** with the mandatory program tag **`SWoC27`** plus one difficulty label calibrated accurately to real engineering scope:
+  - **`Easy` (`20` points)**: Straightforward documentation updates, isolated minor fixes, or small starter test additions.
+  - **`Medium` (`30` points)**: Standard bug fixes, targeted test suites, or moderate feature enhancements.
+  - **`Hard` (`40` points)**: Major features, new compliant MCP tools with full parity/tests, or complex security/architectural work.
+- **No label inflation & no industry-tier labels**: Project Admins never inflate difficulty labels beyond true effort, and must **not** apply `Beginner`, `Intermediate`, or `Advanced` labels to PRs in this repository (under SWoC 2027 scoring rules for community repositories, those industry-project labels carry negative point deductions).
+- **Mandatory human review (no self-merge or instant-merge)**: Every SWoC PR must pass all automated CI checks and undergo genuine human code review before merging. Self-merged PRs (`merged_by == author`) earn `0` points, and rapid merges (`< 10` minutes from PR creation) are flagged by SWoC integrity audits (`/pr-audit`).
+- **Transparent assignments & PR validator**: Issues remain open fairly to all registered participants (no private reservations or selective issue drops). Verify PR scoring eligibility anytime with [`https://www.swoc.in/validator`](https://www.swoc.in/validator).
+
+### 2. Elite Coders Winter of Code (ECWoC) 2027
+
+If you are participating through **ECWoC 2027** (`woc-2027`), follow this workflow so your PR can be reviewed cleanly and credited without delays:
 
 1. **Pick or propose an issue first (required)**: Browse open issues or file one using [Bug report](.github/ISSUE_TEMPLATE/bug_report.md), [Tool request](.github/ISSUE_TEMPLATE/tool_request.md), or [Data update](.github/ISSUE_TEMPLATE/data_update.md). Comment on the issue with a concise plan and wait for a maintainer to **assign the issue to you** before opening a PR. Unassigned or duplicate program PRs may be closed without review.
 2. **One issue = one focused PR**: Work on one assigned issue at a time unless a maintainer approves parallel scope. Reference the issue in your PR description (`Closes #<issue>` or `Fixes #<issue>`). If an assigned issue goes inactive without progress, maintainers may reassign it so others are not blocked.
 3. **Zero low-effort or spam PRs**: Trivial typo/whitespace-only churn, speculative README edits, unrelated refactors bundled into a small fix, or unreviewed mass-generated AI submissions will be closed immediately. If you use AI coding tools, you are responsible for verifying, understanding, and locally testing every changed line.
 4. **Select the ECWoC track in the PR template**: Fill out [.github/pull_request_template.md](.github/pull_request_template.md), check **ECWoC 2027**, and confirm issue assignment so maintainers can verify scope cleanly.
 
-### 2. Standard Community Pull Requests (Ongoing)
+### 3. Standard Community Pull Requests (Ongoing)
 
-General open-source PRs outside ECWoC 2027 are always welcome now and going forward:
+General open-source PRs outside SWoC 2027 or ECWoC 2027 are always welcome now and going forward:
 
 - **Small fixes, tests, docs & hygiene**: You may open a PR directly for clear bug fixes, test coverage improvements, dependency hygiene, or factual documentation fixes (link any related issue if one exists).
 - **New tools, data refreshes & architecture changes**: Open a [Tool request](.github/ISSUE_TEMPLATE/tool_request.md) or [Data update](.github/ISSUE_TEMPLATE/data_update.md) issue first to align on input/output schemas, offline behavior, authenticity tier, and permission tier before writing implementation code.
@@ -212,5 +237,6 @@ Contributors should **not** bump package version numbers in feature or bugfix PR
 ## Community Conduct & Review Etiquette
 
 - Keep discussions technical, polite, and welcoming to newcomers and experienced maintainers alike.
+- Do not ask maintainers for instant or unreviewed merges — all PRs require CI checks to pass and thorough human review (SWoC flags rapid merges `< 10` minutes and disqualifies self-merges).
 - After submitting a PR, monitor review comments, resolve requested changes clearly, and keep CI green.
 - If a PR has passed all CI checks and been waiting for review, mention `@rehan1020` (default [CODEOWNERS](.github/CODEOWNERS)) politely on the PR thread.
