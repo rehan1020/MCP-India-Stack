@@ -157,3 +157,49 @@ class TestDPDPAandUIDAINotes:
             doc = tool.__doc__ or ""
             assert "UIDAI" in doc, f"UIDAI note missing in {tool.__name__}"
             assert "DPDP" in doc, f"DPDP note missing in {tool.__name__}"
+
+
+class TestMaskingAndStrictNormalization:
+    def test_mask_aadhaar_text_variants_and_safe_non_aadhaar_strings(self) -> None:
+        from mcp_india_stack.logging_filter import mask_aadhaar_text
+
+        for sample in (
+            "Aadhaar: 2959  4583  7260",
+            "Aadhaar: 2959.4583.7260",
+            "Aadhaar: 2959/4583/7260",
+            "Aadhaar: 2959 45837260",
+        ):
+            masked = mask_aadhaar_text(sample)
+            assert "7260" in masked
+            assert "2959" not in masked
+            _assert_no_12_digits(masked)
+
+        # Must preserve timestamps and IPv4 addresses unchanged
+        assert mask_aadhaar_text("at 2027-01-01 12:33:45") == "at 2027-01-01 12:33:45"
+        assert mask_aadhaar_text("ip 192.168.100.123") == "ip 192.168.100.123"
+
+    def test_filter_redacts_non_string_args_and_messages(self) -> None:
+        logger = logging.getLogger("test_aadhaar_non_str_logger")
+        logger.setLevel(logging.INFO)
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        logger.addHandler(handler)
+        install_aadhaar_masking_filter(logger)
+
+        logger.info("Numeric id=%d", int(SAMPLE_VALID_AADHAAR))
+        logger.warning(RuntimeError("Failure for 2959  4583  7260"))
+
+        out = stream.getvalue()
+        _assert_no_12_digits(out)
+        assert "2959" not in out
+        assert "7260" in out
+
+    def test_normalize_aadhaar_rejects_embedded_letters(self) -> None:
+        from mcp_india_stack.normalization import normalize_aadhaar
+        from mcp_india_stack.registrations.kyc import validate_aadhaar as reg_validate_aadhaar
+
+        norm_mixed = normalize_aadhaar("2959ABCD45837260")
+        assert norm_mixed["normalized_input"] == "2959ABCD45837260"
+        res = reg_validate_aadhaar("2959ABCD45837260")
+        assert res["success"] is False
+        assert res["data"]["valid"] is False

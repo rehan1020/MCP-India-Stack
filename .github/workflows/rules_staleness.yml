@@ -31,8 +31,16 @@ jobs:
       - name: Audit statutory rules
         id: check_rules
         run: |
-          python scripts/check_rules_staleness.py --json > staleness_report.json || true
-          ISSUES_COUNT=$(jq '. | length' staleness_report.json)
+          set +e
+          python scripts/check_rules_staleness.py --json > staleness_report.json
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            echo "check_rules_staleness.py failed with unexpected exit code $rc" >&2
+            exit "$rc"
+          fi
+          jq -e 'type == "array"' staleness_report.json > /dev/null
+          ISSUES_COUNT=$(jq 'length' staleness_report.json)
           echo "issues_count=$ISSUES_COUNT" >> "$GITHUB_OUTPUT"
 
       - name: Open Issue if Stale Rules Detected
@@ -40,6 +48,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh issue create \
-            --title "Automated Alert: Statutory rule sets require refresh or verification" \
-            --body "The weekly statutory rules audit detected stale or expired rule sets in MCP-India-Stack. Please review scripts/check_rules_staleness.py and update src/mcp_india_stack/tools/rules_metadata.py with source-verified statutory rates."
+          TITLE="Automated Alert: Statutory rule sets require refresh or verification"
+          EXISTING=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq 'length')
+          if [ "${EXISTING:-0}" -ne 0 ]; then
+            echo "An open staleness alert issue already exists; skipping duplicate creation."
+            exit 0
+          fi
+          REPORT=$(jq -r '.[] | "- **`\(.table_id)`** (\(.name)): \(.message)"' staleness_report.json)
+          BODY=$(printf "The weekly statutory rules audit detected %s stale or expired rule set(s) in \`MCP-India-Stack\`.\n\n### Findings\n%s\n\nPlease review \`scripts/check_rules_staleness.py\` and update \`src/mcp_india_stack/tools/rules_metadata.py\` with source-verified statutory rates." "${{ steps.check_rules.outputs.issues_count }}" "$REPORT")
+          gh issue create --title "$TITLE" --body "$BODY"

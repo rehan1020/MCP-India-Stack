@@ -79,21 +79,29 @@ def _unpack_raw_artifact(
             )
 
         if decoded_bytes.startswith(b"PK\x03\x04"):
-            with zipfile.ZipFile(io.BytesIO(decoded_bytes)) as zf:
+            try:
                 pwd = share_code.encode("ascii") if share_code else None
-                xml_files = [
-                    n for n in zf.namelist() if n.endswith(".xml") and not n.startswith("__MACOSX")
-                ]
-                if xml_files:
-                    try:
-                        xml_bytes = _read_zip_entry_bounded(
-                            zf, xml_files[0], pwd, MAX_ARTIFACT_BYTES
-                        )
-                        raw_str = xml_bytes.decode("utf-8", errors="replace")
-                    except ValueError:
-                        raise
-                    except Exception:
-                        pass
+            except UnicodeEncodeError as exc:
+                raise ValueError("Share code must contain only ASCII characters") from exc
+            try:
+                with zipfile.ZipFile(io.BytesIO(decoded_bytes)) as zf:
+                    xml_files = [
+                        n
+                        for n in zf.namelist()
+                        if n.lower().endswith(".xml") and not n.startswith("__MACOSX")
+                    ]
+                    if not xml_files:
+                        raise ValueError("UIDAI ZIP artifact does not contain an XML file")
+                    xml_bytes = _read_zip_entry_bounded(zf, xml_files[0], pwd, MAX_ARTIFACT_BYTES)
+                    raw_str = xml_bytes.decode("utf-8", errors="replace")
+            except ValueError:
+                raise
+            except zipfile.BadZipFile as exc:
+                raise ValueError(f"Malformed UIDAI ZIP artifact: {exc}") from exc
+            except RuntimeError as exc:
+                raise ValueError(
+                    "Invalid or missing share_code for encrypted UIDAI ZIP artifact"
+                ) from exc
         else:
             raw_str = decoded_bytes.decode("utf-8", errors="replace")
     return raw_str

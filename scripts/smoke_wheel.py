@@ -159,14 +159,42 @@ def main() -> None:
 
     print(f"Imported mcp_india_stack from {mcp_india_stack.__file__}")
 
-    # 3. Verify packaged manifest and datasets exist
+    # 3. Verify packaged manifests, keys, and datasets exist
     ref = importlib.resources.files("mcp_india_stack")
     data_dir = ref / "data"
+    keys_dir = ref / "keys"
     assert (data_dir / "dataset_checksums.json").is_file(), "Manifest missing"
     assert (data_dir / "ifsc" / "IFSC.csv").is_file(), "IFSC dataset missing"
     assert (data_dir / "pincode" / "pincode.csv.gz").is_file(), "Pincode dataset missing"
     assert (data_dir / "hsn" / "hsn_master.csv").is_file(), "HSN dataset missing"
-    print("Runtime packaged manifest and dataset files exist.")
+    for ds_name in ("ifsc", "pincode", "hsn"):
+        assert (data_dir / "manifests" / f"{ds_name}.manifest.json").is_file(), (
+            f"Signed manifest missing for {ds_name}"
+        )
+    assert (keys_dir / "keys.json").is_file(), "Verifying keys.json missing"
+    assert (keys_dir / "revocations.json").is_file(), "Revocations list missing"
+    for legal_file in (
+        "bare_acts.json",
+        "court_establishments.json",
+        "court_fees.json",
+        "ipc_bns_crosswalk.json",
+        "limitation_periods.json",
+        "stamp_duty.json",
+    ):
+        assert (data_dir / "legal" / legal_file).is_file(), f"Legal dataset {legal_file} missing"
+    assert (data_dir / "rti" / "rti_fees.json").is_file(), "RTI fees dataset missing"
+    print("Runtime packaged manifests, keys, and datasets exist.")
+
+    # Verify dataset supply-chain CLI succeeds on the installed wheel
+    verify_res = subprocess.run(
+        [sys.executable, "-m", "mcp_india_stack.server", "--verify-data"],
+        capture_output=True,
+        text=True,
+    )
+    assert verify_res.returncode == 0, (
+        f"--verify-data failed: {verify_res.stderr or verify_res.stdout}"
+    )
+    print("Installed wheel --verify-data check passed.")
 
     # 4. Check stdio tools
     asyncio.run(check_stdio_tools(expected_off, expected_on))

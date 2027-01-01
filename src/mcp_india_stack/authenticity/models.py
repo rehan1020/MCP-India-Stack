@@ -65,9 +65,10 @@ AUTHENTICITY_SUMMARY_SCHEMA: dict[str, Any] = {
 
 # Low-entropy keys prohibited from evidence hashing (Rule R4)
 _LOW_ENTROPY_KEY_PATTERN = re.compile(
-    r"^(aadhaar|pan|vpa|upi|mobile|phone|identifier|voter_id|passport|account_number)",
+    r"^(aadhaar|pan|vpa|upi_id|upi_vpa|mobile|phone|identifier|voter_id|passport|account_number)",
     re.IGNORECASE,
 )
+_BOOL_FLAG_VALUES = frozenset({"true", "false", "yes", "no", "0", "1", ""})
 _AADHAAR_RE = re.compile(r"^\d{12}$")
 _PAN_RE = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$")
 _MOBILE_RE = re.compile(r"^[6-9]\d{9}$")
@@ -107,14 +108,23 @@ def compute_evidence_hash(record: dict[str, Any] | None) -> str | None:
     # Inspect keys and values for low-entropy identifiers (Rule R4)
     clean_record: dict[str, Any] = {}
     for k, v in record.items():
-        if _LOW_ENTROPY_KEY_PATTERN.search(str(k)):
+        key_str = str(k)
+        v_str = str(v).strip() if v is not None else ""
+        if _LOW_ENTROPY_KEY_PATTERN.search(key_str):
             return None
-        v_str = str(v).strip()
+        # Directory rows (e.g. IFSC.csv) include boolean "UPI": "true"/"false" capability flags;
+        # reject non-boolean values under bare "upi" keys or any "@" VPA-like identifier.
+        if key_str.strip().lower() == "upi" and not (
+            isinstance(v, bool) or v_str.lower() in _BOOL_FLAG_VALUES
+        ):
+            return None
+        if "@" in v_str and " " not in v_str:
+            return None
         if _AADHAAR_RE.match(v_str) or _PAN_RE.match(v_str) or _MOBILE_RE.match(v_str):
             return None
-        # Omit None or empty values from canonical record
+        # Omit None values from canonical record
         if v is not None:
-            clean_record[str(k)] = v
+            clean_record[key_str] = v
 
     if not clean_record:
         return None

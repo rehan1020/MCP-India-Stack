@@ -428,3 +428,71 @@ def test_cli_verify_data_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     res = subprocess.run(cmd, capture_output=True, text=True, env=test_env)
     assert res.returncode == 1
     assert "FAIL" in res.stdout or "FAIL" in res.stderr
+
+
+def test_cross_dataset_manifest_name_mismatch_rejected(
+    tmp_path: Path, ephemeral_key_ring: tuple[str, str]
+) -> None:
+    """A valid manifest for 'hsn' must fail when verifying dataset_name='ifsc'."""
+    active_priv_hex, _ = ephemeral_key_ring
+    hsn_bytes = b"HSNCode,Description\n1001,Wheat\n"
+    hsn_manifest = _create_signed_manifest("hsn", hsn_bytes, priv_hex=active_priv_hex)
+    hsn_file = tmp_path / "hsn_master.csv"
+    hsn_file.write_bytes(hsn_bytes)
+
+    ok, msg = verify_dataset_file("ifsc", hsn_file, hsn_manifest)
+    assert ok is False
+    assert "mismatch" in msg.lower()
+
+
+def test_cache_downgrade_and_corrupt_keys_handling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ephemeral_key_ring: tuple[str, str]
+) -> None:
+    """Older signed cache must not shadow newer bundled dataset, and corrupt keys must not crash."""
+    from mcp_india_stack.authenticity import manifest as manifest_mod
+    from mcp_india_stack.utils import updater as updater_mod
+
+    active_priv_hex, _ = ephemeral_key_ring
+    cache_dir = tmp_path / "cache"
+    data_dir = tmp_path / "data"
+    manifests_dir = data_dir / "manifests"
+    (data_dir / "ifsc").mkdir(parents=True)
+    manifests_dir.mkdir(parents=True)
+    cache_dir.mkdir(parents=True)
+
+    bundled_bytes = b"BANK,IFSC,BRANCH\nBundledBank,BUND0001,Main\n"
+    bundled_manifest = _create_signed_manifest(
+        "ifsc", bundled_bytes, priv_hex=active_priv_hex, version=20250401
+    )
+    bundled_csv = data_dir / "ifsc" / "IFSC.csv"
+    bundled_csv.write_bytes(bundled_bytes)
+    (manifests_dir / "ifsc.manifest.json").write_text(
+        json.dumps(bundled_manifest), encoding="utf-8"
+    )
+
+    monkeypatch.setattr(manifest_mod, "DATA_DIR", data_dir)
+    monkeypatch.setattr(manifest_mod, "MANIFESTS_DIR", manifests_dir)
+    monkeypatch.setattr(updater_mod, "DATA_ROOT", data_dir)
+    monkeypatch.setenv("MCP_INDIA_STACK_CACHE_DIR", str(cache_dir))
+
+    old_data = b"BANK,IFSC,BRANCH\nOldBank,OLD0001,Main\n"
+    old_manifest = _create_signed_manifest(
+        "ifsc", old_data, priv_hex=active_priv_hex, version=20200101
+    )
+    (cache_dir / "IFSC.csv").write_bytes(old_data)
+    (cache_dir / "IFSC.csv.manifest.json").write_text(json.dumps(old_manifest), encoding="utf-8")
+
+    # Cache version 20200101 < bundled 20250401 -> must fall back to bundled IFSC path
+    chosen = updater_mod.get_dataset_path("ifsc")
+    assert chosen.resolve() == bundled_csv.resolve()
+
+    # With stale cache manifest present, strict verify on bundled path uses bundled manifest
+    monkeypatch.setenv("MCP_INDIA_STACK_REQUIRE_SIGNED_DATA", "1")
+    verify_dataset_integrity("ifsc", chosen)
+
+    # Corrupt keys.json should return empty dict cleanly without TypeError on '%exc'
+    bad_keys_dir = tmp_path / "bad_keys"
+    bad_keys_dir.mkdir()
+    (bad_keys_dir / "keys.json").write_text("{not valid json", encoding="utf-8")
+    monkeypatch.setattr(manifest_mod, "KEYS_DIR", bad_keys_dir)
+    assert manifest_mod.load_verifying_keys() == {}

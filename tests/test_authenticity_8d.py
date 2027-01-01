@@ -337,3 +337,64 @@ def test_fixture_provider_blocks_path_traversal(tmp_path: Path) -> None:
     for malicious_id in ("../secret", "../../secret", "sub/file", "sub\\file"):
         res = asyncio.run(provider.verify("gstin", malicious_id))
         assert res.status == ProviderStatus.ERROR
+
+
+def test_provider_discovery_concurrent_cold_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Concurrent cold-start provider verification must not observe unpopulated registry."""
+    import concurrent.futures
+    import time
+
+    from mcp_india_stack.authenticity.providers import registry as reg_mod
+
+    clear_providers()
+
+    orig_import = reg_mod.importlib.import_module
+
+    def _delayed_import(name: str, package: str | None = None) -> Any:
+        time.sleep(0.05)
+        return orig_import(name, package)
+
+    monkeypatch.setattr(reg_mod.importlib, "import_module", _delayed_import)
+    monkeypatch.setenv(
+        "MCP_INDIA_STACK_PROVIDERS",
+        "mcp_india_stack.authenticity.providers.FixtureProvider",
+    )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(
+            pool.map(lambda _: execute_provider_verification("gstin", "27AAPFU0939F1ZV"), range(6))
+        )
+
+    assert all(r is not None for r in results)
+    clear_providers()
+
+
+def test_provider_verify_sync_enforces_timeout() -> None:
+    """BaseRegistryProvider.verify_sync enforces bounded timeouts outside & inside event loop."""
+    from mcp_india_stack.authenticity.providers.base import BaseRegistryProvider
+    from mcp_india_stack.authenticity.providers.models import ProviderResult
+
+    class _HangingProvider(BaseRegistryProvider):
+        DEFAULT_SYNC_TIMEOUT = 0.05
+
+        @property
+        def name(self) -> str:
+            return "HangingProvider"
+
+        @property
+        def supported_entities(self) -> list[str]:
+            return ["gstin"]
+
+        async def verify(self, entity_type: str, identifier: str, **kwargs: Any) -> ProviderResult:
+            await asyncio.sleep(5.0)
+            return ProviderResult(status=ProviderStatus.ACTIVE)
+
+    provider = _HangingProvider()
+    with pytest.raises(TimeoutError):
+        provider.verify_sync("gstin", "27AAPFU0939F1ZV")
+
+    async def _call_inside_loop() -> None:
+        provider.verify_sync("gstin", "27AAPFU0939F1ZV")
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(_call_inside_loop())
