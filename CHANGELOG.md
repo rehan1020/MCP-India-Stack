@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Home vs Rent (`calculate_home_vs_rent`)**: The renter's corpus now takes the upfront cost only once, then adds EMI and maintenance and subtracts rent each year. `property_value_at_analysis_end` now returns the property value, not equity. A 0% loan rate no longer fails, and a home price, loan tenure or analysis period of 0 or less now returns an error (#57).
+
 ## [0.8.1] - 2026-12-07
 
 ### Security
