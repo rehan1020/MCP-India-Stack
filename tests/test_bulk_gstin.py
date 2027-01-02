@@ -14,9 +14,7 @@ from mcp_india_stack.tools import bulk_gstin
         (["27AAPFU0939F1ZX", "27AAPFU0939F1ZV", "INVALID"], 1, 2),
     ],
 )
-def test_bulk_gstin_counts(
-    gstins: list[str], valid_count: int, invalid_count: int
-) -> None:
+def test_bulk_gstin_counts(gstins: list[str], valid_count: int, invalid_count: int) -> None:
     response = bulk_gstin.bulk_validate_gstin(gstins)
     assert response["success"] is True
     data = response["data"]
