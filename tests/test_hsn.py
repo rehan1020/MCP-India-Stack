@@ -90,3 +90,31 @@ def test_hsn_2523_cement_rate_is_28():
     result = lookup_hsn_code(code="2523")
     assert result["success"] is True
     assert result["data"]["igst_rate"] == 28.0
+
+
+def test_registered_lookup_hsn_code_unwraps_core_envelope() -> None:
+    """The MCP tool must read `found` from the core envelope's data."""
+    from mcp_india_stack.registrations.lookup import lookup_hsn_code as registered_lookup
+
+    result = registered_lookup(code="0901")
+    assert result["success"] is True
+    assert result["confidence"] > 0
+    assert result["data"]["found"] is True
+    assert "data" not in result["data"], "payload must not be nested twice"
+
+
+def test_registered_lookup_hsn_code_unknown_code_fails_cleanly() -> None:
+    from mcp_india_stack.registrations.lookup import lookup_hsn_code as registered_lookup
+
+    result = registered_lookup(code="999999")
+    assert result["success"] is False
+    assert result["data"]["found"] is False
+
+
+def test_registered_lookup_hsn_code_keyword_search_still_works() -> None:
+    from mcp_india_stack.registrations.lookup import lookup_hsn_code as registered_lookup
+
+    result = registered_lookup(keyword="coffee")
+    assert result["success"] is True
+    assert result["data"]["found"] is True
+    assert result["data"]["results"]
