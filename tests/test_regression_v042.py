@@ -117,11 +117,11 @@ class TestBug5_GSTLateFee:
     """Bug 5: GSTR9 cap not enforced + nil return rate wrong."""
 
     def test_gstr9_500_days_turnover_20l(self):
-        """GSTR9 500 days late, turnover ₹20L → capped at ₹5,000."""
+        """GSTR9 500 days late, turnover ₹20L → capped at ₹800 (0.04%)."""
         from mcp_india_stack.tools.gst_late_fee import calculate_gst_late_fee
 
         result = calculate_gst_late_fee("GSTR9", 500, 20_00_000)
-        assert result["total_late_fee"] == 5_000
+        assert result["total_late_fee"] == 800
 
     def test_nil_return_20_per_day(self):
         """Nil return = ₹20/day, not ₹25."""

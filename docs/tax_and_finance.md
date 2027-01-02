@@ -114,12 +114,14 @@ Calculate GST late filing penalty. Use when estimating late filing fees or plann
 **Input:**
 - `return_type` (str): 'GSTR1', 'GSTR3B', or 'GSTR9'.
 - `days_delayed` (int): Number of days delayed.
-- `annual_turnover` (float): Annual turnover in INR for cap calculation.
-- `has_nil_liability` (bool): True if nil return (default False).
+- `annual_turnover` (float): Annual turnover in INR, used for the fee slab and the cap.
+- `has_nil_liability` (bool): True if nil return, for GSTR1 and GSTR3B only (default False).
 
 **Output:** `return_type`, `days_delayed`, `annual_turnover`, `has_nil_liability`, `late_fee_breakdown`.
 
 **Example prompt:** "Calculate GST late fee for GSTR3B delayed by 15 days with 10 Lakhs turnover."
+
+**Limitations:** The GSTR9 slab depends on aggregate turnover, but its cap depends on turnover in the State/UT. The tool uses one turnover for both, so the GSTR9 cap is overstated for businesses registered in more than one State.
 
 
 ---

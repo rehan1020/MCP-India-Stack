@@ -493,8 +493,8 @@ def calculate_gst_late_fee(
     Args:
         return_type: "GSTR1", "GSTR3B", or "GSTR9"
         days_delayed: Number of days delayed
-        annual_turnover: Annual turnover for cap calculation
-        has_nil_liability: True if nil return
+        annual_turnover: Annual turnover in INR, used for the fee slab and the cap
+        has_nil_liability: True if nil return (GSTR-1 and GSTR-3B only)
 
     Returns:
         Late fee breakdown with CGST/SGST split.

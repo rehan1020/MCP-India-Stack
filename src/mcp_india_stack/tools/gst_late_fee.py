@@ -11,6 +11,35 @@ from mcp_india_stack.tools.rules_metadata import (
 
 DISCLAIMER = "As per GST Council notifications up to 2024. Verify for any waivers."
 
+# All amounts are CGST + SGST combined. The notifications state the CGST half.
+NIL_RETURN_CAP = 500.0  # Notifications 19/2021-CT (GSTR-3B) and 20/2021-CT (GSTR-1)
+
+
+def _monthly_return_fee(annual_turnover: float, has_nil_liability: bool) -> tuple[int, float]:
+    """Return (daily fee, cap) for GSTR-1 and GSTR-3B."""
+    if has_nil_liability:
+        return 20, NIL_RETURN_CAP
+    if annual_turnover <= 1_50_00_000:
+        return 50, 2000.0
+    if annual_turnover <= 5_00_00_000:
+        return 50, 5000.0
+    return 50, 10000.0
+
+
+def _annual_return_fee(annual_turnover: float) -> tuple[int, float]:
+    """Return (daily fee, cap) for GSTR-9.
+
+    Notification 07/2023-CT reduces the fee up to ₹20 crore (FY 2022-23 onwards).
+    Above that, the full Section 47(2) fee applies.
+    """
+    if annual_turnover <= 5_00_00_000:
+        daily_fee, cap_percent = 50, 0.04
+    elif annual_turnover <= 20_00_00_000:
+        daily_fee, cap_percent = 100, 0.04
+    else:
+        daily_fee, cap_percent = 200, 0.50
+    return daily_fee, round(annual_turnover * cap_percent / 100, 2)
+
 
 def calculate_gst_late_fee(
     return_type: str,
@@ -24,8 +53,10 @@ def calculate_gst_late_fee(
     Args:
         return_type: "GSTR1", "GSTR3B", or "GSTR9"
         days_delayed: Number of days delayed
-        annual_turnover: Annual turnover for cap calculation
-        has_nil_liability: True if nil return
+        annual_turnover: Annual turnover in INR. Used both for the slab (aggregate
+            turnover) and for the GSTR-9 cap (turnover in the State/UT), so the GSTR-9
+            cap is overstated for businesses registered in more than one State.
+        has_nil_liability: True if nil return (GSTR-1 and GSTR-3B only)
         financial_year: Financial year (defaults to "2025-26")
 
     Returns:
@@ -41,35 +72,19 @@ def calculate_gst_late_fee(
         errors.append("Invalid return_type")
     if days_delayed < 0:
         errors.append("days_delayed cannot be negative")
+    if annual_turnover < 0:
+        errors.append("annual_turnover cannot be negative")
 
     if errors:
         err_res = {"errors": errors, "disclaimer": DISCLAIMER}
         return attach_rule_metadata(err_res, "gst_late_fee", financial_year)
 
-    cap: float = 0.0
-
     if return_type == "GSTR9":
-        daily_fee = 200
-        cap_percent = 0.25
+        daily_fee, cap = _annual_return_fee(annual_turnover)
     else:
-        # Nil return: ₹20/day (₹10 CGST + ₹10 SGST), not ₹25
-        daily_fee = 20 if has_nil_liability else 50
-        if annual_turnover <= 15000000:
-            cap = 2000
-        elif annual_turnover <= 50000000:
-            cap = 5000
-        else:
-            cap = 10000
+        daily_fee, cap = _monthly_return_fee(annual_turnover, has_nil_liability)
 
-    computed_fee: float = daily_fee * days_delayed
-
-    # Apply cap for ALL return types including GSTR9
-    if return_type == "GSTR9":
-        gstr9_cap = round(annual_turnover * cap_percent / 100, 2)
-        computed_fee = min(computed_fee, gstr9_cap)
-        cap = gstr9_cap
-    else:
-        computed_fee = min(computed_fee, cap)
+    computed_fee = min(float(daily_fee * days_delayed), cap)
 
     cgst_fee = computed_fee / 2
     sgst_fee = computed_fee / 2

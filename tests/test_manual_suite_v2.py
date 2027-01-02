@@ -231,8 +231,8 @@ class TestGSTLateFee:
 
     def test_gstr9_cap_enforced(self) -> None:
         r = calculate_gst_late_fee(return_type="GSTR9", days_delayed=400, annual_turnover=20_00_000)
-        assert r.get("total_late_fee") == pytest.approx(5000, abs=1), (
-            f"GSTR9 cap not enforced. Got ₹{r.get('total_late_fee')} instead of ₹500"
+        assert r.get("total_late_fee") == pytest.approx(800, abs=1), (
+            f"GSTR9 cap not enforced. Got ₹{r.get('total_late_fee')} instead of ₹800"
         )
 
     def test_nil_return_daily_fee_is_20(self) -> None:
@@ -613,7 +613,7 @@ class TestAllRegressions:
     def test_R2_gstr9_cap(self) -> None:
         assert calculate_gst_late_fee(
             return_type="GSTR9", days_delayed=400, annual_turnover=20_00_000
-        ).get("total_late_fee") == pytest.approx(5000, abs=1)
+        ).get("total_late_fee") == pytest.approx(800, abs=1)
 
     def test_R2_advance_tax_incremental(self) -> None:
         installments = calculate_advance_tax(tax_liability=2_40_000).get("installments", [])
