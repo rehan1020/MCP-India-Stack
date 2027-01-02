@@ -125,6 +125,9 @@ def lookup_pincode(pincode: str | int) -> dict[str, Any]:
         pincode=value, found=True, record=records[0] if records else None
     )
 
+    state_data = state_meta.get("data")
+    state_code_value = state_data.get("state_code") if isinstance(state_data, dict) else None
+
     return {
         "found": True,
         "pincode": value,
@@ -136,7 +139,7 @@ def lookup_pincode(pincode: str | int) -> dict[str, Any]:
         "region": region,
         "circle": circle,
         "division": division,
-        "state_code": (state_meta.get("data") or {}).get("state_code"),
+        "state_code": state_code_value,
         "post_offices": offices,
         "errors": errors,
         "warnings": warnings,
