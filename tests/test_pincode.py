@@ -71,3 +71,30 @@ def test_lookup_pincode_extracts_digits() -> None:
     assert "found" in result
     assert result["normalized_input"] == "110001"
     assert len(result["warnings"]) >= 1
+
+
+def test_lookup_pincode_returns_state_code() -> None:
+    """The state code must come out of the decode_state_code envelope."""
+    result = lookup_pincode("400001")
+    assert result["state"] == "Maharashtra"
+    assert result["state_code"] == "27"
+
+
+def test_state_to_code_normalizes_legacy_and_ampersand_names() -> None:
+    """Names as they appear in pincode.csv.gz must map to their GST codes."""
+    from mcp_india_stack.tools.pincode import _state_to_code
+
+    assert _state_to_code("Chattisgarh") == _state_to_code("Chhattisgarh") == "22"
+    assert _state_to_code("Pondicherry") == _state_to_code("Puducherry") == "34"
+    assert _state_to_code("Jammu & Kashmir") == _state_to_code("Jammu and Kashmir") == "01"
+    assert (
+        _state_to_code("Andaman & Nicobar Islands")
+        == _state_to_code("Andaman and Nicobar Islands")
+        == "35"
+    )
+
+
+def test_state_to_code_unknown_name_returns_none() -> None:
+    from mcp_india_stack.tools.pincode import _state_to_code
+
+    assert _state_to_code("Atlantis") is None
