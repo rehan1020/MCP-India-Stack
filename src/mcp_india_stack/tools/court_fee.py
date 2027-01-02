@@ -68,47 +68,29 @@ def calculate_court_fee(  # noqa: C901
         errors.append(f"Suit type '{suit_type}' not found for state {code}.")
         return {"errors": errors, "warnings": warnings}
 
-    if suit_value < 0:
-        errors.append("suit_value must not be negative.")
-        return {"errors": errors, "warnings": warnings}
-
     if isinstance(rule, list):
         # Handle slabs for money_suit
         calculation_basis = "slab_based"
-        for index, slab in enumerate(rule):
+        for slab in rule:
             up_to = slab.get("up_to")
             above = slab.get("above")
-            matched = (up_to is not None and suit_value <= float(up_to)) or (
-                above is not None and suit_value > float(above)
-            )
-            if not matched:
-                continue
-            if "fee" in slab:
-                fee_amount = float(slab["fee"])
-                calculation_basis += f"_fixed_{fee_amount}"
-            elif "fee_pct" in slab:
-                fee_pct = float(slab["fee_pct"])
-                if slab.get("base_fee") is not None:
-                    # Marginal slab: base_fee already covers everything up
-                    # to this slab's threshold, so only the excess above
-                    # the threshold is charged at this slab's percentage.
-                    # This keeps fees monotonic across slab boundaries.
-                    if above is not None:
-                        threshold = float(above)
-                    elif index > 0 and rule[index - 1].get("up_to") is not None:
-                        threshold = float(rule[index - 1]["up_to"])
-                    else:
-                        threshold = 0.0
-                    fee_amount = (
-                        float(slab["base_fee"]) + ((suit_value - threshold) * fee_pct) / 100.0
-                    )
-                else:
-                    fee_amount = (suit_value * fee_pct) / 100.0
-                if slab.get("min_fee") is not None and fee_amount < float(slab["min_fee"]):
-                    fee_amount = float(slab["min_fee"])
-                if slab.get("max_fee") is not None and fee_amount > float(slab["max_fee"]):
-                    fee_amount = float(slab["max_fee"])
-            break
+            if up_to is not None and suit_value <= float(up_to):
+                if "fee" in slab:
+                    fee_amount = float(slab["fee"])
+                    calculation_basis += f"_fixed_{fee_amount}"
+                elif "fee_pct" in slab:
+                    fee_amount = (suit_value * float(slab["fee_pct"])) / 100.0
+                    if "min_fee" in slab and fee_amount < float(slab["min_fee"]):
+                        fee_amount = float(slab["min_fee"])
+                break
+            elif above is not None and suit_value > float(above):
+                if "fee_pct" in slab:
+                    fee_amount = (suit_value * float(slab["fee_pct"])) / 100.0
+                    if "base_fee" in slab:
+                        fee_amount += float(slab["base_fee"])
+                    if "max_fee" in slab and fee_amount > float(slab["max_fee"]):
+                        fee_amount = float(slab["max_fee"])
+                break
     elif isinstance(rule, dict):
         if "fixed" in rule:
             fee_amount = float(rule["fixed"])
@@ -116,7 +98,7 @@ def calculate_court_fee(  # noqa: C901
         elif "fee_pct" in rule:
             fee_amount = (suit_value * float(rule["fee_pct"])) / 100.0
             calculation_basis = f"percentage_{rule['fee_pct']}%"
-            if rule.get("max_fee") is not None and fee_amount > float(rule["max_fee"]):
+            if "max_fee" in rule and fee_amount > float(rule["max_fee"]):
                 fee_amount = float(rule["max_fee"])
                 calculation_basis += "_capped"
     else:
