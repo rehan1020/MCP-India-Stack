@@ -1534,7 +1534,7 @@
             {
               "check_character": "F",
               "checksum_verifiable": false,
-              "confidence": 0.0,
+              "confidence": 0.4,
               "data": {
                 "check_character": "F",
                 "checksum_verifiable": false,
@@ -1635,7 +1635,7 @@
             {
               "check_character": "F",
               "checksum_verifiable": false,
-              "confidence": 0.0,
+              "confidence": 0.4,
               "data": {
                 "check_character": "F",
                 "checksum_verifiable": false,
@@ -1670,7 +1670,7 @@
             {
               "check_character": "G",
               "checksum_verifiable": false,
-              "confidence": 0.0,
+              "confidence": 0.4,
               "data": {
                 "check_character": "G",
                 "checksum_verifiable": false,
@@ -1728,7 +1728,7 @@
             {
               "check_character": "F",
               "checksum_verifiable": false,
-              "confidence": 0.0,
+              "confidence": 0.4,
               "data": {
                 "check_character": "F",
                 "checksum_verifiable": false,
@@ -2474,7 +2474,7 @@
   "decode_pan_type": [
     {
       "expected": {
-        "confidence": 0.65,
+        "confidence": 0.4,
         "data": {
           "entity_type_code": "P",
           "entity_type_label": "Individual",
@@ -2487,8 +2487,7 @@
         "success": true,
         "tool_version": "0.8.1",
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ],
         "warnings": []
       },
@@ -2498,7 +2497,7 @@
     },
     {
       "expected": {
-        "confidence": 0.65,
+        "confidence": 0.4,
         "data": {
           "entity_type_code": "C",
           "entity_type_label": "Company",
@@ -2511,8 +2510,7 @@
         "success": true,
         "tool_version": "0.8.1",
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ],
         "warnings": []
       },
@@ -2522,7 +2520,7 @@
     },
     {
       "expected": {
-        "confidence": 0.65,
+        "confidence": 0.4,
         "data": {
           "entity_type_code": "H",
           "entity_type_label": "Hindu Undivided Family (HUF)",
@@ -2535,8 +2533,7 @@
         "success": true,
         "tool_version": "0.8.1",
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ],
         "warnings": []
       },
@@ -2546,7 +2543,7 @@
     },
     {
       "expected": {
-        "confidence": 0.65,
+        "confidence": 0.4,
         "data": {
           "entity_type_code": "F",
           "entity_type_label": "Firm",
@@ -2559,8 +2556,7 @@
         "success": true,
         "tool_version": "0.8.1",
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ],
         "warnings": []
       },
@@ -2570,7 +2566,7 @@
     },
     {
       "expected": {
-        "confidence": 0.65,
+        "confidence": 0.4,
         "data": {
           "entity_type_code": "Z",
           "entity_type_label": "Unknown",
@@ -2583,8 +2579,7 @@
         "success": true,
         "tool_version": "0.8.1",
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ],
         "warnings": []
       },

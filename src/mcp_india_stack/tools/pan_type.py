@@ -36,7 +36,7 @@ def decode_pan_type(pan: str) -> dict[str, Any]:
                 "kyc_routing_hint": kyc_hint,
                 "normalized_input": pan.upper().strip(),
             },
-            validated_by=["format", "checksum"],
+            validated_by=["format"],
             source="offline_algorithm",
         )
     return build_response(

@@ -2177,7 +2177,7 @@
               ],
               "source": "offline_static",
               "tool_version": "0.8.1",
-              "confidence": 0.0,
+              "confidence": 0.4,
               "validated_by": [
                 "format_check"
               ],
@@ -2378,7 +2378,7 @@
               ],
               "source": "offline_static",
               "tool_version": "0.8.1",
-              "confidence": 0.0,
+              "confidence": 0.4,
               "validated_by": [
                 "format_check"
               ],
@@ -2443,7 +2443,7 @@
               "warnings": [],
               "source": "offline_static",
               "tool_version": "0.8.1",
-              "confidence": 0.0,
+              "confidence": 0.4,
               "validated_by": [
                 "format_check"
               ],
@@ -2553,7 +2553,7 @@
               ],
               "source": "offline_static",
               "tool_version": "0.8.1",
-              "confidence": 0.0,
+              "confidence": 0.4,
               "validated_by": [
                 "format_check"
               ],
@@ -3376,10 +3376,9 @@
         "warnings": [],
         "source": "offline_algorithm",
         "tool_version": "0.8.1",
-        "confidence": 0.65,
+        "confidence": 0.4,
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ]
       },
       "input": {
@@ -3400,10 +3399,9 @@
         "warnings": [],
         "source": "offline_algorithm",
         "tool_version": "0.8.1",
-        "confidence": 0.65,
+        "confidence": 0.4,
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ]
       },
       "input": {
@@ -3424,10 +3422,9 @@
         "warnings": [],
         "source": "offline_algorithm",
         "tool_version": "0.8.1",
-        "confidence": 0.65,
+        "confidence": 0.4,
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ]
       },
       "input": {
@@ -3448,10 +3445,9 @@
         "warnings": [],
         "source": "offline_algorithm",
         "tool_version": "0.8.1",
-        "confidence": 0.65,
+        "confidence": 0.4,
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ]
       },
       "input": {
@@ -3472,10 +3468,9 @@
         "warnings": [],
         "source": "offline_algorithm",
         "tool_version": "0.8.1",
-        "confidence": 0.65,
+        "confidence": 0.4,
         "validated_by": [
-          "format",
-          "checksum"
+          "format"
         ]
       },
       "input": {
