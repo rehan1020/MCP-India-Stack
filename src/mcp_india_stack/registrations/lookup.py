@@ -71,9 +71,16 @@ def lookup_hsn_code(
     """
     try:
         result = core_lookup_hsn_code(code=code, keyword=keyword)
+        # The core tool already returns a response envelope, so `found` lives in
+        # result["data"]. Reading it from the top level made every lookup report
+        # success=False and nested the payload twice.
+        core_data = result.get("data")
+        if not isinstance(core_data, dict):
+            core_data = result
+        found = core_data.get("found", result.get("success", False))
         return build_response(
-            success=bool(result.get("found")),
-            data=result,
+            success=bool(found),
+            data=core_data,
             errors=result.get("errors", []),
             warnings=result.get("warnings", []),
             source="bundled_dataset",
