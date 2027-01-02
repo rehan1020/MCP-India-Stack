@@ -105,6 +105,56 @@ class TestCourtFee:
         result = calculate_court_fee("DL", 0.0, "declaration")
         assert result.get("fee_amount", -1) >= 0
 
+    def test_dl_probate_null_max_fee_does_not_crash(self) -> None:
+        result = calculate_court_fee("DL", 500000.0, "probate")
+        assert result.get("errors") == []
+        assert result.get("fee_amount") == 20000.0
+
+    def test_kl_money_suit_above_threshold_null_max_fee(self) -> None:
+        result = calculate_court_fee("KL", 200000.0, "money")
+        assert result.get("errors") == []
+        # Marginal: 10000 base + 5% of the 100000 above the threshold.
+        assert result.get("fee_amount") == 15000.0
+
+    def test_dl_slabs_are_marginal_and_monotonic(self) -> None:
+        cases = [
+            (50000.0, 2000.0),  # 4% of 50000
+            (60000.0, 2300.0),  # 2000 base + 3% of 10000 above 50000
+            (100000.0, 3500.0),  # 2000 base + 3% of 50000
+            (500000.0, 11500.0),  # 3500 base + 2% of 400000 above 100000
+        ]
+        fees = []
+        for suit_value, expected in cases:
+            result = calculate_court_fee("DL", suit_value, "money")
+            assert result.get("errors") == []
+            assert result.get("fee_amount") == expected, suit_value
+            fees.append(result["fee_amount"])
+        assert fees == sorted(fees)
+
+    def test_ka_base_fee_slab_boundary(self) -> None:
+        assert calculate_court_fee("KA", 10000.0, "money")["fee_amount"] == 500.0
+        assert calculate_court_fee("KA", 10001.0, "money")["fee_amount"] == 500.04
+        assert calculate_court_fee("KA", 100000.0, "money")["fee_amount"] == 4100.0
+        assert calculate_court_fee("KA", 200000.0, "money")["fee_amount"] == 7100.0
+
+    def test_mh_above_threshold_is_marginal_not_double_counted(self) -> None:
+        assert calculate_court_fee("MH", 500000.0, "money")["fee_amount"] == 25000.0
+        # 25000 base + 3% of the 100000 above 500000 (not 3% of the whole
+        # suit value plus the base fee).
+        assert calculate_court_fee("MH", 600000.0, "money")["fee_amount"] == 28000.0
+
+    def test_fees_are_monotonic_across_suit_values(self) -> None:
+        values = [0.0, 1000.0, 10000.0, 50000.0, 100000.0, 250000.0, 500000.0, 2000000.0]
+        for state in ("DL", "KA", "MH", "KL"):
+            fees = [calculate_court_fee(state, value, "money")["fee_amount"] for value in values]
+            assert fees == sorted(fees), (state, fees)
+
+    def test_negative_suit_value_is_rejected(self) -> None:
+        result = calculate_court_fee("DL", -1.0, "money")
+        errors = result.get("errors", [])
+        assert any("negative" in error for error in errors)
+        assert "fee_amount" not in result
+
 
 class TestStampDuty:
     def test_maharashtra_sale_deed(self) -> None:
