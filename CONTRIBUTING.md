@@ -12,6 +12,8 @@ All contribution tracks follow the exact same engineering quality bar, offline-f
 
 ## Contribution Tracks
 
+Each program issue carries one program tag. `SWoC27` issues are for SWoC 2027 participants and `woc-2027` issues are for ECWoC 2027 participants. Program tags are not swapped on request, and issues that duplicate or overlap a tagged issue are closed.
+
 ### 1. Social Winter of Code (SWoC) 2027
 
 **Project Admin**: `@rehan1020` (Rehan Shashi) | **Official Portal**: [`https://www.swoc.in`](https://www.swoc.in)
@@ -21,7 +23,7 @@ Both contributors and maintainers/Project Admins must follow SWoC 2027 platform 
 #### Contributor Rules (SWoC 2027)
 1. **Verify registration & exact GitHub handle case**: Register on [`https://www.swoc.in`](https://www.swoc.in) using your **exact GitHub username casing** (capitalization matters — case mismatches, unregistered accounts, bots, blacklisted users, and Mentor/Project Admin handles earn `0` contributor points). Check your eligibility status at [`https://www.swoc.in/check-status`](https://www.swoc.in/check-status).
 2. **Official coding window**: Only pull requests **merged between 1 January 2027 and 30 March 2027** count toward SWoC 2027 leaderboard scores (live score updates begin 5 January 2027). Unmerged, draft, or closed PRs earn `0` points.
-3. **Get assigned to an issue before opening a PR (required)**: Comment on an open issue (or file one first using the issue templates) outlining your planned technical approach, and **wait for the Project Admin or a Mentor to assign the issue to you** before writing/submitting code. Unassigned or duplicate PRs will be closed without review. Keep concurrent assigned issues focused (`1–2` active issues at a time); stale claims without progress may be unassigned so others are not blocked.
+3. **Get assigned to an issue before opening a PR (required)**: Comment on an open `SWoC27` issue (or file one first using the issue templates) outlining your planned technical approach, and **wait for the Project Admin or a Mentor to assign the issue to you** before writing/submitting code. Unassigned or duplicate PRs will be closed without review. Keep concurrent assigned issues focused (`1–2` active issues at a time); stale claims without progress may be unassigned so others are not blocked.
 4. **One issue = one focused PR**: Reference the assigned issue in your PR description (`Closes #<issue>` or `Fixes #<issue>`). Complete [.github/pull_request_template.md](.github/pull_request_template.md) and check the **SWoC 2027** track box.
 5. **No spam, point-farming, plagiarism, or bulk PR bursts**:
    - Do **not** submit trivial whitespace/typo churn, split tiny edits across multiple PRs, copy another participant's PR, or create bulk single-day PR bursts (`5+` PRs/day triggers SWoC integrity flags).
@@ -34,13 +36,13 @@ Both contributors and maintainers/Project Admins must follow SWoC 2027 platform 
   - **`Hard` (`40` points)**: Major features, new compliant MCP tools with full parity/tests, or complex security/architectural work.
 - **No label inflation & no industry-tier labels**: Project Admins never inflate difficulty labels beyond true effort, and must **not** apply `Beginner`, `Intermediate`, or `Advanced` labels to PRs in this repository (under SWoC 2027 scoring rules for community repositories, those industry-project labels carry negative point deductions).
 - **Mandatory human review (no self-merge or instant-merge)**: Every SWoC PR must pass all automated CI checks and undergo genuine human code review before merging. Self-merged PRs (`merged_by == author`) earn `0` points, and rapid merges (`< 10` minutes from PR creation) are flagged by SWoC integrity audits (`/pr-audit`).
-- **Transparent assignments & PR validator**: Issues remain open fairly to all registered participants (no private reservations or selective issue drops). Verify PR scoring eligibility anytime with [`https://www.swoc.in/validator`](https://www.swoc.in/validator).
+- **Transparent assignments & PR validator**: Issues tagged `SWoC27` are open fairly to all registered SWoC participants, with no private reservations or selective issue drops. Verify PR scoring eligibility anytime with [`https://www.swoc.in/validator`](https://www.swoc.in/validator).
 
 ### 2. Elite Coders Winter of Code (ECWoC) 2027
 
 If you are participating through **ECWoC 2027** (`woc-2027`), follow this workflow so your PR can be reviewed cleanly and credited without delays:
 
-1. **Pick or propose an issue first (required)**: Browse open issues or file one using [Bug report](.github/ISSUE_TEMPLATE/bug_report.md), [Tool request](.github/ISSUE_TEMPLATE/tool_request.md), or [Data update](.github/ISSUE_TEMPLATE/data_update.md). Comment on the issue with a concise plan and wait for a maintainer to **assign the issue to you** before opening a PR. Unassigned or duplicate program PRs may be closed without review.
+1. **Pick or propose an issue first (required)**: Browse open `woc-2027` issues or file one using [Bug report](.github/ISSUE_TEMPLATE/bug_report.md), [Tool request](.github/ISSUE_TEMPLATE/tool_request.md), or [Data update](.github/ISSUE_TEMPLATE/data_update.md). Comment on the issue with a concise plan and wait for a maintainer to **assign the issue to you** before opening a PR. Unassigned or duplicate program PRs may be closed without review.
 2. **One issue = one focused PR**: Work on one assigned issue at a time unless a maintainer approves parallel scope. Reference the issue in your PR description (`Closes #<issue>` or `Fixes #<issue>`). If an assigned issue goes inactive without progress, maintainers may reassign it so others are not blocked.
 3. **Zero low-effort or spam PRs**: Trivial typo/whitespace-only churn, speculative README edits, unrelated refactors bundled into a small fix, or unreviewed mass-generated AI submissions will be closed immediately. If you use AI coding tools, you are responsible for verifying, understanding, and locally testing every changed line.
 4. **Select the ECWoC track in the PR template**: Fill out [.github/pull_request_template.md](.github/pull_request_template.md), check **ECWoC 2027**, and confirm issue assignment so maintainers can verify scope cleanly.
