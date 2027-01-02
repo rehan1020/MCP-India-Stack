@@ -4,6 +4,7 @@
 
 ### Fixed
 - **Home vs Rent (`calculate_home_vs_rent`)**: The renter's corpus now takes the upfront cost only once, then adds EMI and maintenance and subtracts rent each year. `property_value_at_analysis_end` now returns the property value, not equity. A 0% loan rate no longer fails, and a home price, loan tenure or analysis period of 0 or less now returns an error (#57).
+- **GST Late Fee (`calculate_gst_late_fee`)**: Nil GSTR-1 and GSTR-3B returns are now capped at ₹500. GSTR-9 now uses the reduced slabs from Notification 07/2023-CT (₹50/day up to ₹5 crore and ₹100/day up to ₹20 crore, both capped at 0.04% of turnover), and the cap above ₹20 crore is corrected from 0.25% to 0.50%. A negative turnover now returns an error (#75).
 
 ## [0.8.1] - 2026-12-07
 

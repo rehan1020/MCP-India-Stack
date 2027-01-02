@@ -619,7 +619,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Calculate GST late filing penalty.\n\nUse when estimating late filing fees or planning compliance.\n\nArgs:\n    return_type: \"GSTR1\", \"GSTR3B\", or \"GSTR9\"\n    days_delayed: Number of days delayed\n    annual_turnover: Annual turnover for cap calculation\n    has_nil_liability: True if nil return\n\nReturns:\n    Late fee breakdown with CGST/SGST split.\n",
+    "description": "Calculate GST late filing penalty.\n\nUse when estimating late filing fees or planning compliance.\n\nArgs:\n    return_type: \"GSTR1\", \"GSTR3B\", or \"GSTR9\"\n    days_delayed: Number of days delayed\n    annual_turnover: Annual turnover in INR, used for the fee slab and the cap\n    has_nil_liability: True if nil return (GSTR-1 and GSTR-3B only)\n\nReturns:\n    Late fee breakdown with CGST/SGST split.\n",
     "name": "calculate_gst_late_fee",
     "parameters": {
       "properties": {

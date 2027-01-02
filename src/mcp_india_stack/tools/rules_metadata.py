@@ -132,7 +132,8 @@ RULE_SETS: dict[str, RuleMetadata] = {
         effective_to="2027-03-31",
         last_verified="2026-10-15",
         source_ref=(
-            "https://cbic-gst.gov.in (CGST Act 2017 Sec 47 / CBIC Notification 19/2021-CT)"
+            "https://cbic-gst.gov.in (CGST Act 2017 Sec 47 / "
+            "CBIC Notifications 19/2021-CT, 20/2021-CT, 07/2023-CT)"
         ),
     ),
     "income_tax_interest": RuleMetadata(
