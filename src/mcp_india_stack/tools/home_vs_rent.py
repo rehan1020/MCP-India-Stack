@@ -59,6 +59,17 @@ def calculate_home_vs_rent(
         }
         return attach_rule_metadata(err_res, "home_vs_rent", financial_year)
 
+    errors = []
+    if home_price <= 0:
+        errors.append("Home price must be greater than 0")
+    if loan_tenure_years <= 0:
+        errors.append("Loan tenure must be greater than 0 years")
+    if analysis_years <= 0:
+        errors.append("Analysis period must be greater than 0 years")
+    if errors:
+        err_res = {"errors": errors, "disclaimer": DISCLAIMER}
+        return attach_rule_metadata(err_res, "home_vs_rent", financial_year)
+
     if analysis_years > 30:
         analysis_years = 30
 
@@ -70,7 +81,10 @@ def calculate_home_vs_rent(
     loan_amount = home_price - down_payment
     monthly_rate = loan_interest_rate / (12 * 100)
     n = loan_tenure_years * 12
-    emi = loan_amount * monthly_rate * (1 + monthly_rate) ** n / ((1 + monthly_rate) ** n - 1)
+    if monthly_rate == 0:
+        emi = loan_amount / n
+    else:
+        emi = loan_amount * monthly_rate * (1 + monthly_rate) ** n / ((1 + monthly_rate) ** n - 1)
 
     yearly_comparison = []
     buy_equity = home_price
@@ -82,10 +96,16 @@ def calculate_home_vs_rent(
         if year <= loan_tenure_years:
             remaining_loan = loan_amount * (1 - year / loan_tenure_years)
             buy_equity = property_value - remaining_loan
+            yearly_emi = emi * 12
         else:
             buy_equity = property_value
+            yearly_emi = 0.0
 
-        rent_corpus = (rent_corpus + upfront_cost) * (1 + investment_return / 100)
+        # The renter adds the owner's yearly cost to the corpus and pays rent from it.
+        # If rent is higher than that cost, the shortfall comes out of the corpus.
+        owning_cost = yearly_emi + property_value * annual_maintenance_percent / 100
+        rent = monthly_rent * 12 * (1 + annual_rent_increase / 100) ** (year - 1)
+        rent_corpus = (rent_corpus + owning_cost - rent) * (1 + investment_return / 100)
 
         ahead = "buy" if buy_equity > rent_corpus else "rent"
         yearly_comparison.append(
@@ -110,7 +130,7 @@ def calculate_home_vs_rent(
         "buy_scenario": {
             "upfront_cost": round(upfront_cost, 2),
             "monthly_emi": round(emi, 2),
-            "property_value_at_analysis_end": round(buy_equity, 2),
+            "property_value_at_analysis_end": round(property_value, 2),
             "net_equity_at_analysis_end": round(buy_equity, 2),
         },
         "rent_scenario": {

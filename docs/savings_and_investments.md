@@ -194,6 +194,15 @@ Compare buying vs renting financial outcome. Use when deciding between buying a 
 
 **Output:** `buy_rent_comparison`, `yearly_breakdown`, `break_even_analysis`.
 
+**How the renter's corpus works:**
+- It starts with the buyer's upfront cost (down payment, stamp duty and registration), invested once.
+- Each year it adds the EMI (only during the loan tenure) and maintenance (a percentage of that year's property value), and subtracts that year's rent. The result then earns the investment return.
+- If rent costs more than owning, the shortfall comes out of the corpus. The corpus can become negative.
+
+`property_value_at_analysis_end` is the appreciated property value. `net_equity_at_analysis_end` is that value minus the loan still owed (estimated as repaid evenly over the tenure).
+
+`home_price`, `loan_tenure_years` and `analysis_years` must be greater than 0. `analysis_years` is capped at 30.
+
 **Example prompt:** "Should I buy a home for 80 Lakhs or rent for ₹25000/month?"
 
 
