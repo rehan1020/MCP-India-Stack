@@ -82,8 +82,8 @@
             }
           ],
           "total": 1,
-          "valid_count": 0,
-          "invalid_count": 1,
+          "valid_count": 1,
+          "invalid_count": 0,
           "authenticity_summary": {
             "A0": 0,
             "A1": 1,
@@ -397,8 +397,8 @@
             }
           ],
           "total": 2,
-          "valid_count": 0,
-          "invalid_count": 2,
+          "valid_count": 1,
+          "invalid_count": 1,
           "authenticity_summary": {
             "A0": 0,
             "A1": 1,
@@ -580,8 +580,8 @@
             }
           ],
           "total": 2,
-          "valid_count": 0,
-          "invalid_count": 2,
+          "valid_count": 1,
+          "invalid_count": 1,
           "authenticity_summary": {
             "A0": 0,
             "A1": 1,

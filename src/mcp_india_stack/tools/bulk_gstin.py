@@ -69,7 +69,11 @@ def bulk_validate_gstin(gstins: list[str]) -> dict[str, Any]:
         fallback_fn=_gstin_fallback,
         entity_name="GSTIN",
     )
-    valid_count = sum(1 for r in ordered_results if r.get("valid"))
+    valid_count = sum(
+        1
+        for r in ordered_results
+        if r.get("valid") or (isinstance(r.get("data"), dict) and r["data"].get("valid"))
+    )
     invalid_count = len(ordered_results) - valid_count
     summary = summarize_authenticity_levels(ordered_results)
 
