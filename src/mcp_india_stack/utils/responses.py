@@ -95,7 +95,7 @@ def _calculate_confidence(validated_by: list[str], success: bool) -> float:
 
     base = 0.0
 
-    if "format" in validated_by:
+    if "format" in validated_by or "format_check" in validated_by:
         base = 0.4
     if "checksum" in validated_by:
         base = max(base, 0.65)

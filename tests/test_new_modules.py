@@ -43,10 +43,58 @@ class TestResponses:
 
         assert _calculate_confidence([], True) == 0.0
         assert _calculate_confidence(["format"], True) == 0.4
+        assert _calculate_confidence(["format_check"], True) == 0.4
+        assert _calculate_confidence(["format_check"], False) == 0.0
         assert _calculate_confidence(["format", "checksum"], True) == 0.65
+        assert _calculate_confidence(["format_check", "checksum"], True) == 0.65
         assert _calculate_confidence(["format", "live_ping"], True) == 0.85
         assert _calculate_confidence(["db_lookup"], True) == 1.0
         assert _calculate_confidence(["format"], False) == 0.0
+
+    def test_build_response_with_format_check(self) -> None:
+        from mcp_india_stack.utils.responses import build_response
+
+        result = build_response(success=True, data={}, validated_by=["format_check"])
+        assert result["confidence"] == 0.4
+
+    def test_kyc_validators_format_check_confidence(self) -> None:
+        from mcp_india_stack.tools.cin import validate_cin
+        from mcp_india_stack.tools.din import validate_din
+        from mcp_india_stack.tools.driving_license import validate_driving_license
+        from mcp_india_stack.tools.pan import validate_pan
+        from mcp_india_stack.tools.pan_type import decode_pan_type
+        from mcp_india_stack.tools.passport import validate_passport
+        from mcp_india_stack.tools.voter_id import validate_voter_id
+
+        valid_results = [
+            validate_pan("ABCPE1234F"),
+            validate_cin("L17110MH1973PLC019786"),
+            validate_passport("A1234567"),
+            validate_din("00012345"),
+            validate_voter_id("ABC1234567"),
+            validate_driving_license("MH0220191234567"),
+        ]
+        for res in valid_results:
+            assert res["success"] is True
+            assert res["confidence"] == 0.4
+
+        invalid_results = [
+            validate_pan("INVALID"),
+            validate_cin("INVALID"),
+            validate_passport("12345678"),
+            validate_din("0001234A"),
+            validate_voter_id("1234567890"),
+            validate_driving_license("MH020201"),
+        ]
+        for res in invalid_results:
+            assert res["success"] is False
+            assert res["confidence"] == 0.0
+
+        pan_type_res = decode_pan_type("ABCPE1234F")
+        assert pan_type_res["success"] is True
+        assert pan_type_res["confidence"] == 0.4
+        assert pan_type_res["validated_by"] == ["format"]
+        assert "checksum" not in pan_type_res["validated_by"]
 
     def test_build_response_basic(self) -> None:
         from mcp_india_stack.utils.responses import build_response
