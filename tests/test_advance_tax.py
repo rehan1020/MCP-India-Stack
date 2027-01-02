@@ -140,3 +140,35 @@ def test_advance_tax_amount_is_incremental():
     # amount should be 30% incremental (30K), not 45% cumulative (45K)
     assert q2["amount"] == 30_000
     assert q2["cumulative_amount"] == 45_000
+
+
+def test_advance_tax_preserves_super_senior_taxpayer_type():
+    """Advance tax should preserve senior/super-senior taxpayer_type when computing tax."""
+    result = calculate_advance_tax(
+        estimated_income=850_000,
+        regime="old",
+        taxpayer_type="super_senior_citizen",
+    )
+    # Super senior base tax on 8.5L (8L taxable) = 60,000 + 4% cess = 62,400
+    assert result["total_tax_liability"] == 62_400.0
+
+
+def test_advance_tax_forwards_financial_year():
+    """Advance tax should forward financial_year to income tax calculation."""
+    result = calculate_advance_tax(
+        estimated_income=850_000,
+        regime="old",
+        taxpayer_type="super_senior_citizen",
+        financial_year="2026-27",
+    )
+    assert result["financial_year"] == "2026-27"
+    assert result["total_tax_liability"] == 62_400.0
+
+
+def test_advance_tax_invalid_taxpayer_type_returns_error():
+    """Invalid taxpayer_type must return errors and not a zero-liability result."""
+    result = calculate_advance_tax(2_000_000, taxpayer_type="huf")
+    assert len(result["errors"]) > 0
+    assert any("taxpayer_type" in e for e in result["errors"])
+    assert "is_advance_tax_required" not in result
+    assert not any("not required" in w.lower() for w in result.get("warnings", []))

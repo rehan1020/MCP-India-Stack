@@ -102,3 +102,16 @@ def test_hra_chennai_uses_50_pct():
     )
     assert result["breakdown"]["50_percent_metro_40_percent_nonmetro"] == pytest.approx(3_00_000)
     assert result["city_type"] == "metro"
+
+
+def test_hra_error_attaches_rule_metadata():
+    """Error responses from calculate_hra_exemption should include rule metadata."""
+    result = calculate_hra_exemption(
+        basic_salary=-1000, hra_received=1000, rent_paid=500, financial_year="2025-26"
+    )
+    assert len(result["errors"]) > 0
+    assert result["financial_year"] == "2025-26"
+    assert "rules_version" in result
+    assert "effective_from" in result
+    assert "effective_to" in result
+    assert "source_ref" in result

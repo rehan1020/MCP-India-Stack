@@ -80,7 +80,18 @@ def calculate_advance_tax(
             deduction_80ccd_nps=0,
             deduction_24b=0,
             other_deductions=0,
+            financial_year=financial_year,
         )
+
+        if tax_result.get("errors"):
+            err_res = {
+                "total_tax_liability": 0.0,
+                "advance_tax_due": 0.0,
+                "installments": [],
+                "errors": list(tax_result["errors"]),
+                "warnings": warnings,
+            }
+            return attach_rule_metadata(err_res, "advance_tax", financial_year)
 
         if tax_result.get("data"):
             total_tax = tax_result.get("data", {}).get("total_tax", 0)

@@ -67,7 +67,7 @@ def calculate_hra_exemption(
         errors.append("Rent paid cannot be negative")
 
     if errors:
-        return {
+        err_res = {
             "exemption": 0.0,
             "taxable_hra": 0.0,
             "basic_salary": basic_salary,
@@ -78,6 +78,7 @@ def calculate_hra_exemption(
             "errors": errors,
             "warnings": warnings,
         }
+        return attach_rule_metadata(err_res, "hra", financial_year)
 
     annual_basic = basic_salary
     annual_rent = rent_paid

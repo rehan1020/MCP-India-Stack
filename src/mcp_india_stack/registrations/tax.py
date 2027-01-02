@@ -327,7 +327,7 @@ def calculate_hra_exemption(
     """
     try:
         result = core_calculate_hra(
-            basic_salary=basic_salary,
+            basic_salary=basic_salary * 12,
             hra_received=hra_received,
             rent_paid=rent_paid,
             city_type=city_type,
