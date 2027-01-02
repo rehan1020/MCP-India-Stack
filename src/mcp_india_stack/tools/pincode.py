@@ -13,10 +13,28 @@ from mcp_india_stack.utils.loader import load_pincode_index, load_state_codes
 PIN_RE = re.compile(r"^[0-9]{6}$")
 
 
+# Spellings that appear in the pincode dataset but not in state_codes.json.
+_STATE_NAME_ALIASES = {
+    "chattisgarh": "chhattisgarh",
+    "pondicherry": "puducherry",
+    "orissa": "odisha",
+    "uttaranchal": "uttarakhand",
+}
+
+
+def _normalize_state_name(state_name: str) -> str:
+    """Fold '&'/'and', punctuation and legacy spellings into one comparable form."""
+    name = str(state_name or "").strip().lower()
+    name = name.replace("&", " and ")
+    name = re.sub(r"[^a-z ]+", " ", name)
+    name = re.sub(r"\s+", " ", name).strip()
+    return _STATE_NAME_ALIASES.get(name, name)
+
+
 def _state_to_code(state_name: str) -> str | None:
     table = load_state_codes()
-    lookup = {v["state_name"].lower(): k for k, v in table.items()}
-    return lookup.get(state_name.lower())
+    lookup = {_normalize_state_name(v["state_name"]): k for k, v in table.items()}
+    return lookup.get(_normalize_state_name(state_name))
 
 
 def lookup_pincode(pincode: str | int) -> dict[str, Any]:
@@ -118,7 +136,7 @@ def lookup_pincode(pincode: str | int) -> dict[str, Any]:
         "region": region,
         "circle": circle,
         "division": division,
-        "state_code": state_meta.get("state_code"),
+        "state_code": (state_meta.get("data") or {}).get("state_code"),
         "post_offices": offices,
         "errors": errors,
         "warnings": warnings,
