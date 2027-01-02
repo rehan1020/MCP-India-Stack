@@ -203,7 +203,7 @@ def calculate_income_tax(
     deduction_80ccd_nps: float = 0,
     deduction_24b: float = 0,
     other_deductions: float = 0,
-    age: int = 35,
+    age: int | None = None,
     health_insurance_premium: float | None = None,
     financial_year: str = "2025-26",
 ) -> dict[str, Any]:
@@ -220,7 +220,8 @@ def calculate_income_tax(
         deduction_80ccd_nps: Additional NPS deduction (capped at ₹50K).
         deduction_24b: Home loan interest (capped at ₹2L).
         other_deductions: Other deductions (no cap).
-        age: Taxpayer's age (used for senior citizen 80D limit).
+        age: Taxpayer's age (optional; if provided, overrides taxpayer_type
+            and is used for senior citizen 80D limit).
         health_insurance_premium: Alias for deduction_80d_self (if provided, overrides it).
         financial_year: Financial year (defaults to "2025-26").
 
@@ -245,15 +246,16 @@ def calculate_income_tax(
         if regime not in ("new", "old", "both"):
             errors.append("regime must be 'new', 'old', or 'both'")
 
-        if age >= 80:
-            taxpayer_type = "super_senior_citizen"
-        elif age >= 60:
-            taxpayer_type = "senior_citizen"
-        else:
-            taxpayer_type = "individual"
-
         if taxpayer_type not in VALID_TAXPAYER_TYPES:
             errors.append(f"taxpayer_type must be one of {sorted(VALID_TAXPAYER_TYPES)}")
+
+        if age is not None:
+            if age >= 80:
+                taxpayer_type = "super_senior_citizen"
+            elif age >= 60:
+                taxpayer_type = "senior_citizen"
+            else:
+                taxpayer_type = "individual"
 
         if errors:
             res_err = {
@@ -300,8 +302,12 @@ def calculate_income_tax(
             )
 
             # Cap old regime deductions
-            # Section 80D: senior citizen (age >= 60) gets ₹50,000 limit, non-senior gets ₹25,000
-            is_senior = age >= 60
+            # Section 80D: senior citizen (age >= 60 or senior/super-senior) gets ₹50,000 limit
+            is_senior = (
+                age >= 60
+                if age is not None
+                else taxpayer_type in ("senior_citizen", "super_senior_citizen")
+            )
             self_80d_limit = 50_000 if is_senior else 25_000
 
             capped_80c = min(deduction_80c, OLD_REGIME_DEDUCTION_LIMITS["section_80c"])

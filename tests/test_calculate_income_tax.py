@@ -151,3 +151,43 @@ class TestSurchargeMarginalRelief:
         old_res = calculate_income_tax(5_025_000, regime="old")["old_regime"]
         assert old_res["taxable_income"] == 4_975_000
         assert old_res["surcharge"] == 0.0
+
+
+class TestTaxpayerTypeAndAgePrecedence:
+    def test_senior_citizen_taxpayer_type_not_overridden_without_age(self) -> None:
+        """Passing taxpayer_type='senior_citizen' without age preserves slabs and 80D limit."""
+        result = calculate_income_tax(
+            650_000,
+            regime="old",
+            taxpayer_type="senior_citizen",
+            health_insurance_premium=50_000,
+        )
+        old = result["old_regime"]
+        # Gross 6.5L - 50K std ded - 50K 80D = 5.5L taxable -> 10K + 10K = 20K
+        assert old["deductions"]["section_80d"] == 50_000
+        assert old["base_tax"] == 20_000.0
+
+    def test_super_senior_citizen_taxpayer_type_not_overridden_without_age(self) -> None:
+        """Passing taxpayer_type='super_senior_citizen' without age uses ₹5L exemption slab."""
+        result = calculate_income_tax(
+            850_000,
+            regime="old",
+            taxpayer_type="super_senior_citizen",
+        )
+        assert result["old_regime"]["base_tax"] == 60_000.0
+
+    def test_explicit_age_derives_taxpayer_type(self) -> None:
+        """When age is explicitly supplied, it derives taxpayer_type."""
+        result = calculate_income_tax(
+            850_000,
+            regime="old",
+            taxpayer_type="individual",
+            age=82,
+        )
+        assert result["old_regime"]["base_tax"] == 60_000.0
+
+    def test_invalid_taxpayer_type_returns_error(self) -> None:
+        """Invalid taxpayer_type is validated and returns an error."""
+        result = calculate_income_tax(500_000, regime="old", taxpayer_type="invalid_type")
+        assert len(result["errors"]) > 0
+        assert any("taxpayer_type" in e for e in result["errors"])

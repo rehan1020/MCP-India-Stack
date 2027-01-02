@@ -80,6 +80,7 @@ def calculate_advance_tax(
             deduction_80ccd_nps=0,
             deduction_24b=0,
             other_deductions=0,
+            financial_year=financial_year,
         )
 
         if tax_result.get("data"):

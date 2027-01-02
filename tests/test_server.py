@@ -111,6 +111,25 @@ class TestNewServerTools:
         result = calculate_hra_exemption(basic_salary=50000, hra_received=180000, rent_paid=240000)
         assert result["success"] is True
 
+    def test_calculate_hra_exemption_converts_monthly_basic_to_annual(self) -> None:
+        from mcp_india_stack.registrations.tax import calculate_hra_exemption
+
+        result = calculate_hra_exemption(
+            basic_salary=50_000, hra_received=300_000, rent_paid=360_000, city_type="metro"
+        )
+        assert result["success"] is True
+        assert result["data"]["annual_basic_salary"] == 600_000
+        assert result["data"]["exemption"] == 300_000.0
+
+    def test_calculate_income_tax_super_senior_via_mcp(self) -> None:
+        from mcp_india_stack.registrations.tax import calculate_income_tax
+
+        result = calculate_income_tax(
+            gross_income=850_000, regime="old", taxpayer_type="super_senior_citizen"
+        )
+        assert result["success"] is True
+        assert result["data"]["old_regime"]["base_tax"] == 60_000.0
+
     def test_calculate_capital_gains(self) -> None:
         from mcp_india_stack.registrations.tax import calculate_capital_gains
 

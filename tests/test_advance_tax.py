@@ -140,3 +140,26 @@ def test_advance_tax_amount_is_incremental():
     # amount should be 30% incremental (30K), not 45% cumulative (45K)
     assert q2["amount"] == 30_000
     assert q2["cumulative_amount"] == 45_000
+
+
+def test_advance_tax_preserves_super_senior_taxpayer_type():
+    """Advance tax should preserve senior/super-senior taxpayer_type when computing tax."""
+    result = calculate_advance_tax(
+        estimated_income=850_000,
+        regime="old",
+        taxpayer_type="super_senior_citizen",
+    )
+    # Super senior base tax on 8.5L (8L taxable) = 60,000 + 4% cess = 62,400
+    assert result["total_tax_liability"] == 62_400.0
+
+
+def test_advance_tax_forwards_financial_year():
+    """Advance tax should forward financial_year to income tax calculation."""
+    result = calculate_advance_tax(
+        estimated_income=850_000,
+        regime="old",
+        taxpayer_type="super_senior_citizen",
+        financial_year="2026-27",
+    )
+    assert result["financial_year"] == "2026-27"
+    assert result["total_tax_liability"] == 62_400.0
