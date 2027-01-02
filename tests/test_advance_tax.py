@@ -163,3 +163,12 @@ def test_advance_tax_forwards_financial_year():
     )
     assert result["financial_year"] == "2026-27"
     assert result["total_tax_liability"] == 62_400.0
+
+
+def test_advance_tax_invalid_taxpayer_type_returns_error():
+    """Invalid taxpayer_type must return errors and not a zero-liability result."""
+    result = calculate_advance_tax(2_000_000, taxpayer_type="huf")
+    assert len(result["errors"]) > 0
+    assert any("taxpayer_type" in e for e in result["errors"])
+    assert "is_advance_tax_required" not in result
+    assert not any("not required" in w.lower() for w in result.get("warnings", []))
